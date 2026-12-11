@@ -1,0 +1,8 @@
+---
+traefik_dir: "/opt/traefik"
+traefik_acme_email: "admin@example.com"
+traefik_network_name: "web_gateway"
+traefik_image: "traefik:v3.8"
+traefik_socket_proxy_image: "tecnativa/docker-socket-proxy:3.4"
+traefik_deploy_stack: true
+timezone: "UTC"

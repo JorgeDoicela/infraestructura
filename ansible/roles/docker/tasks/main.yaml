@@ -1,9 +1,12 @@
 ---
-- name: Instalar dependencias para repositorio oficial de Docker
+- name: Instalar dependencias para repositorio oficial de Docker y modulo Python
   ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
     pkg:
       - ca-certificates
       - curl
+      - python3-docker
     state: present
 
 - name: Crear directorio para keyrings de APT
@@ -19,9 +22,13 @@
     mode: '0644'
     force: false
 
-- name: Agregar repositorio oficial de Docker APT
+- name: Agregar repositorio oficial de Docker APT (amd64 / arm64)
   ansible.builtin.apt_repository:
-    repo: "deb [arch={{ ansible_architecture | replace('x86_64', 'amd64') }} signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/{{ ansible_distribution | lower }} {{ ansible_distribution_release }} stable"
+    repo: >-
+      deb [arch={{ docker_arch_map[ansible_architecture] | default(ansible_architecture) }}
+      signed-by=/etc/apt/keyrings/docker.asc]
+      https://download.docker.com/linux/{{ ansible_distribution | lower }}
+      {{ ansible_distribution_release }} stable
     state: present
     filename: docker
 
@@ -39,10 +46,13 @@
 - name: Configurar daemon de Docker (/etc/docker/daemon.json)
   ansible.builtin.copy:
     dest: /etc/docker/daemon.json
+    owner: root
+    group: root
     mode: '0644'
     content: |
       {
         "data-root": "{{ docker_data_root }}",
+        "live-restore": true,
         "log-driver": "json-file",
         "log-opts": {
           "max-size": "{{ docker_log_max_size }}",
@@ -56,3 +66,10 @@
     name: docker
     enabled: true
     state: started
+
+- name: Agregar usuarios administrativos al grupo docker
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: docker
+    append: true
+  loop: "{{ docker_users }}"

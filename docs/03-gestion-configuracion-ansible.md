@@ -47,69 +47,96 @@ Los roles residen en `ansible/roles/` y están diseñados de forma desacoplada p
 
 ### A. Rol `swap`
 Asegura que el servidor cuente con memoria virtual de intercambio para proteger los procesos ante picos de carga:
-1. Verifica si el archivo de swap ya existe con `stat`.
-2. Asigna espacio contiguo en disco mediante `fallocate -l {{ swap_size_gb }}G {{ swap_file_path }}`.
-3. Aplica permisos estrictos `0600` (solo lectura y escritura para root).
-4. Inicializa con `mkswap` y activa con `swapon`.
-5. Registra la entrada correspondiente en `/etc/fstab` con opciones `sw` para persistencia tras reinicios.
+1. Verifica si el archivo de swap ya existe con `stat` y crea el archivo contiguo con `fallocate` únicamente si no existe.
+2. Aplica permisos estrictos `0600` (solo lectura y escritura para root).
+3. Comprueba los dispositivos swap activos (`swapon --show=NAME --noheadings`) y ejecuta `mkswap`/`swapon` solo si el archivo no está activo.
+4. Registra la entrada correspondiente en `/etc/fstab` con opciones `sw` para persistencia tras reinicios.
+5. Ajusta `vm.swappiness` (por defecto `10`) y `vm.vfs_cache_pressure` (por defecto `50`) en `/etc/sysctl.d/99-infra-swap.conf`.
 
 ### B. Rol `base_hardening`
 Endurece la seguridad perimetral y el acceso administrativo del servidor:
-1. Actualiza el índice APT e instala paquetes de auditoría y defensa: `ufw`, `fail2ban`, `curl`, `htop`, `ca-certificates`.
-2. Modifica `/etc/ssh/sshd_config` validando sintaxis antes de reiniciar el daemon:
-   * `PermitRootLogin no` (bloquea acceso directo del superusuario).
-   * `PasswordAuthentication no` (obliga al uso exclusivo de llaves SSH criptográficas).
-   * `X11Forwarding no` (reduce superficie de ataque).
-3. Configura el cortafuegos `ufw`:
-   * Política por defecto entrante: `deny` (bloqueo total).
-   * Política por defecto saliente: `allow`.
-   * Reglas de límite de tasa (*rate limit*) para puerto SSH (`22/tcp`), `80/tcp` y `443/tcp`.
+1. Configura la zona horaria (`timezone`), instala paquetes esenciales (`sudo`, `ufw`, `fail2ban`, `python3-systemd`, `unattended-upgrades`, `curl`, `htop`, `git`, `ca-certificates`, `gnupg`) y habilita las actualizaciones automáticas de seguridad en `/etc/apt/apt.conf.d/20auto-upgrades`.
+2. Asegura el usuario administrativo `deploy` en el grupo `sudo` y genera `/etc/sudoers.d/deploy` validado con `visudo -cf`.
+3. Despliega el archivo modular prioritario `/etc/ssh/sshd_config.d/00-infra-hardening.conf` (que prevalece sobre `50-cloud-init.conf` en Debian 13 y Ubuntu 26.04), valida con `/usr/sbin/sshd -t` y, en Ubuntu con puerto SSH personalizado (`ssh_port != 22`), sincroniza `/etc/systemd/system/ssh.socket.d/override.conf` para compatibilidad con *socket activation*:
+   * `Port {{ ssh_port }}`
+   * `PermitRootLogin no`
+   * `PasswordAuthentication no` y `KbdInteractiveAuthentication no`
+   * `PubkeyAuthentication yes`
+   * `X11Forwarding no`, `MaxAuthTries 3`, `AllowAgentForwarding no`
+4. Renderiza `/etc/fail2ban/jail.local` con `backend = systemd` para el jail `[sshd]` y habilita el servicio `fail2ban`.
+5. Aplica parámetros de red en `/etc/sysctl.d/99-infra-hardening.conf` (`tcp_syncookies`, `rp_filter` configurable mediante `sysctl_rp_filter` — `1` estricto por defecto, `2` *loose* en `onprem` para VPNs como Tailscale/WireGuard — y deshabilitación de redirecciones ICMP).
+6. Configura el cortafuegos `ufw`:
+   * Política por defecto entrante: `deny`; saliente: `allow`.
+   * Regla `limit` exclusivamente sobre `{{ ssh_port }}/tcp`.
+   * Regla `allow` sobre `80/tcp` y `443/tcp` aplicada exclusivamente a nodos del grupo `edge_servers` (controlado por `ufw_allow_web`).
    * Habilitación persistente del cortafuegos.
 
 ### C. Rol `docker`
-Instala y configura el motor de contenedores oficial:
-1. Descarga e instala la clave GPG oficial de Docker en `/etc/apt/keyrings/docker.asc`.
-2. Registra el repositorio APT oficial de Docker para la versión de Debian en ejecución.
-3. Instala `docker-ce`, `docker-ce-cli`, `containerd.io` y el plugin `docker-compose-plugin`.
-4. Escribe `/etc/docker/daemon.json` aplicando rotación obligatoria de registros:
-   * `"log-driver": "json-file"`
-   * `"max-size": "{{ docker_log_max_size }}"` (por defecto 50 MB / 100 MB en producción).
-   * `"max-file": "{{ docker_log_max_file }}"` (3 a 5 rotaciones archivadas).
-5. Habilita e inicia el servicio `systemd` de Docker.
+Instala y configura el motor de contenedores oficial con soporte para arquitecturas `amd64` y `arm64`:
+1. Instala dependencias y `python3-docker` (requerido por los módulos `community.docker`).
+2. Descarga la clave GPG oficial de Docker en `/etc/apt/keyrings/docker.asc` y registra el repositorio APT oficial traduciendo `x86_64 -> amd64` y `aarch64 -> arm64`.
+3. Instala `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin` y `docker-compose-plugin`.
+4. Escribe `/etc/docker/daemon.json` con `"live-restore": true` y rotación obligatoria de registros (`json-file`, `max-size`, `max-file`).
+5. Habilita el servicio `docker` y añade el usuario `deploy` al grupo `docker`.
 
 ### D. Rol `traefik_bootstrap`
-Prepara el entorno para el proxy perimetral:
-1. Crea la estructura de directorios `/opt/traefik/data`.
-2. Genera el archivo `/opt/traefik/data/acme.json` con permisos de seguridad `0600`.
-3. Crea la red Docker externa `web_gateway` tipo *bridge* donde se interconectarán todas las aplicaciones.
+Prepara y despliega el proxy perimetral de forma segura:
+1. Crea `/opt/traefik/data` y el archivo `/opt/traefik/data/acme.json` con permisos `0600`.
+2. Renderiza `/opt/traefik/data/traefik.yml` inyectando `traefik_acme_email` y apuntando al proxy del socket (`tcp://socket-proxy:2375`).
+3. Renderiza `/opt/traefik/docker-compose.yaml` con `tecnativa/docker-socket-proxy:3.4` (red interna aislada) y `traefik:v3.8`.
+4. Crea la red Docker externa `web_gateway`, levanta el stack con `community.docker.docker_compose_v2` y reinicia Traefik automáticamente mediante el handler `Reiniciar Traefik` cuando cambia `traefik.yml`.
 
 ---
 
-## 5. Estructura de Inventarios y Variables
+## 5. Perfiles de Servidor (Grupos), `tags` y Estructura de Inventarios
+
+El playbook maestro [`ansible/playbooks/site.yaml`](../ansible/playbooks/site.yaml) separa las responsabilidades por perfil de servidor y permite ejecuciones parciales mediante `tags`:
+
+| Grupo de Inventario | Roles Aplicados | Tags Disponibles | Uso Típico |
+|---|---|---|---|
+| `all` | `swap`, `base_hardening`, `docker` | `base`, `swap`, `hardening`, `docker` | Todo servidor aprovisionado (app, db, ci, edge). |
+| `edge_servers` | `traefik_bootstrap` | `edge`, `traefik` | Servidores con exposición pública HTTP/HTTPS. En nodos todo-en-uno el mismo host pertenece a ambos grupos. |
 
 ```text
 ansible/inventories/
 ├── personal/
 │   └── prod/
-│       ├── hosts.yaml              # Servidor personal (personal-srv-prod-01)
+│       ├── hosts.yaml              # Servidor personal en nube (AWS / GCP / OCI)
 │       └── group_vars/all.yaml     # Variables personales (swap: 4 GB, traefik_acme_email)
+├── onprem/
+│   └── prod/
+│       ├── hosts.yaml              # Servidor fisico propio (bare-metal / LAN / VPN)
+│       └── group_vars/all.yaml     # Variables on-premise (swap: 8 GB)
 └── work/
     ├── staging/
-    │   ├── hosts.yaml              # Servidor staging (work-srv-staging-01)
+    │   ├── hosts.yaml              # Servidor staging AWS (work-srv-staging-01 en edge_servers)
     │   └── group_vars/all.yaml     # Variables staging
     └── prod/
-        ├── hosts.yaml              # Servidor produccion (work-srv-prod-01)
+        ├── hosts.yaml              # Servidor produccion AWS (work-srv-prod-01 en edge_servers)
         └── group_vars/all.yaml     # Variables prod (swap: 8 GB, logs: 100m x 5)
 ```
+
+> [!NOTE]
+> **Bootstrap de servidor físico propio (`onprem/prod`):** al instalar Debian 13 manualmente en hardware propio, crea el usuario `deploy` con tu llave pública SSH y permisos `sudo` (o ejecuta `site.yaml` la primera vez pasando `-u root --ask-pass` antes de que `base_hardening` deshabilite el acceso `root`).
 
 ---
 
 ## 6. Procedimiento Operativo de Ejecución
 
+### Instalación de Colecciones Requeridas
+Antes de la primera ejecución en una estación de control nueva:
+```bash
+cd ansible
+ansible-galaxy collection install -r requirements.yml
+```
+
 ### Comprobación de Conectividad (Ping SSH)
 ```bash
-# Probar servidores personales:
+# Probar servidores personales en nube:
 ansible -i inventories/personal/prod/hosts.yaml all -m ping
+
+# Probar servidor fisico propio (on-premise):
+ansible -i inventories/onprem/prod/hosts.yaml all -m ping
 
 # Probar servidores de produccion corporativa:
 ansible -i inventories/work/prod/hosts.yaml all -m ping
@@ -117,8 +144,12 @@ ansible -i inventories/work/prod/hosts.yaml all -m ping
 
 ### Ejecución del Playbook Maestro de Aprovisionamiento
 ```bash
-# Para proyectos personales:
+# Para proyectos personales en nube:
 ansible-playbook -i inventories/personal/prod/hosts.yaml playbooks/site.yaml \
+  --vault-id personal@~/.vault-personal
+
+# Para servidor fisico propio (on-premise):
+ansible-playbook -i inventories/onprem/prod/hosts.yaml playbooks/site.yaml \
   --vault-id personal@~/.vault-personal
 
 # Para staging corporativo:
@@ -128,4 +159,21 @@ ansible-playbook -i inventories/work/staging/hosts.yaml playbooks/site.yaml \
 # Para produccion corporativa:
 ansible-playbook -i inventories/work/prod/hosts.yaml playbooks/site.yaml \
   --vault-id work@~/.vault-work
+
+# Ejemplo de ejecucion selectiva por tag (solo hardening SSH/UFW/Fail2ban):
+ansible-playbook -i inventories/work/prod/hosts.yaml playbooks/site.yaml \
+  --tags hardening --vault-id work@~/.vault-work
+```
+
+### Despliegue de Cargas de Trabajo (`deploy-apps.yaml`)
+```bash
+ansible-playbook -i inventories/work/staging/hosts.yaml playbooks/deploy-apps.yaml \
+  -e workload_name=api \
+  -e workload_src=../workloads/work/staging
+
+# En inventarios multi-host, acotar el nodo destino con target_hosts (o -l):
+ansible-playbook -i inventories/personal/prod/hosts.yaml playbooks/deploy-apps.yaml \
+  -e target_hosts=personal-srv-prod-01 \
+  -e workload_name=mi-proyecto \
+  -e workload_src=../workloads/personal/apps/mi-proyecto
 ```

@@ -12,18 +12,20 @@ El sistema desacopla la infraestructura en capas estrictas e independientes:
 
 ```mermaid
 flowchart TD
-    subgraph "Capa 1: Aprovisionamiento de Infraestructura (IaaS)"
-        Tofu["OpenTofu / Terraform"] -->|API Cloud / Hetzner| VPS["Servidores / VMs (Debian 12 Minimal)"]
+    subgraph "Capa 1: Aprovisionamiento Multi-Cloud u On-Premise"
+        Tofu["OpenTofu"] -->|AWS / GCP / OCI| VPS["Instancias Cloud (Debian 13 / Ubuntu + cloud-init + Cloud FW)"]
+        BareMetal["Servidor Fisico Propio (On-Premise)"] --> OS["Debian 13 + SSH"]
     end
 
     subgraph "Capa 2: Configuracion de Sistema Operativo (Agentless)"
         Ansible["Ansible + Ansible Vault"] -->|SSH Seguro :22| VPS
-        Ansible -->|Aplica| Hardening["Hardening SSH, UFW, Swap, sysctl"]
+        Ansible -->|SSH Seguro :22| OS
+        Ansible -->|Aplica| Hardening["Hardening SSH, UFW, Fail2ban, Swap, sysctl"]
         Ansible -->|Instala| Runtime["Docker Engine + Docker Compose"]
     end
 
     subgraph "Capa 3: Red y Certificados SSL (Edge L7)"
-        Edge["Traefik Reverse Proxy"] -->|Puertos 80 / 443| Ports["Trafico Seguro Web"]
+        Edge["Traefik Reverse Proxy + socket-proxy"] -->|Puertos 80 / 443| Ports["Trafico Seguro Web"]
     end
 
     subgraph "Capa 4: Cargas de Trabajo Aisladas (Workloads)"
@@ -46,21 +48,21 @@ Para evitar la fragmentación de repositorios sin comprometer la seguridad ni me
 
 ```mermaid
 flowchart LR
-    subgraph "Contexto: Proyectos Personales"
-        P_Tofu["tofu/environments/personal/prod"]
-        P_Ansible["ansible/inventories/personal/prod"]
-        P_Workloads["workloads/personal/{edge,apps}"]
+    subgraph "Contexto: Proyectos Personales y On-Premise"
+        P_Tofu["tofu/environments/personal/{aws-prod,gcp-prod,oci-prod}"]
+        P_Ansible["ansible/inventories/{personal,onprem}/prod"]
+        P_Workloads["workloads/personal/apps"]
         P_Vault["Vault ID: personal"]
     end
 
-    subgraph "Contexto: Trabajo (Corporativo)"
+    subgraph "Contexto: Trabajo (Corporativo - AWS)"
         W_Tofu["tofu/environments/work/{staging,prod}"]
         W_Ansible["ansible/inventories/work/{staging,prod}"]
-        W_Workloads["workloads/work/{edge,staging,prod,local}"]
+        W_Workloads["workloads/work/{staging,prod,local}"]
         W_Vault["Vault ID: work"]
     end
 
-    Shared_Modules["Modulos Reutilizables:<br>tofu/modules/* & ansible/roles/*"]
+    Shared_Modules["Modulos Reutilizables:<br>tofu/modules/{aws,gcp,oci}/* & ansible/roles/*"]
     Shared_Modules --> P_Tofu
     Shared_Modules --> W_Tofu
     Shared_Modules --> P_Ansible
@@ -71,11 +73,14 @@ flowchart LR
 
 | Parámetro | Contexto: Proyectos Personales | Contexto: Trabajo (Corporativo) |
 |---|---|---|
-| **Ambientes Soportados** | Producción (`prod`) | Producción (`prod`), Staging (`staging`) y Local (`local`) |
+| **Ambientes Soportados** | Nube (`aws-prod`, `gcp-prod`, `oci-prod`) y Físico (`onprem/prod`) | Producción (`prod`), Staging (`staging`) en AWS y Local (`local`) |
 | **Identidad de Cifrado** | `personal` (`--vault-id personal@...`) | `work` (`--vault-id work@...`) |
 | **Dominio y Certificados** | Dominios personales (ej. `personal.dev`) | Dominios corporativos (ej. `empresa.com`) |
-| **Backend de Estado Tofu** | Bucket S3 personal / Cloudflare R2 | Bucket S3 corporativo con cifrado KMS |
-| **Dimensionamiento Servidor** | Instancias tipo `cpx11` (2 vCPU, 2 GB RAM) | Instancias tipo `cpx21` / `cpx31` (4-8 GB RAM) |
+| **Backend de Estado Tofu** | S3 (AWS), GCS (GCP) u OCI Object Storage | AWS S3 corporativo con cifrado y `use_lockfile = true` |
+| **Dimensionamiento Servidor** | AWS `t4g.small` / GCP `e2-small` / OCI `A1.Flex` / Servidor físico | AWS `t3.medium` (staging) / `t3.large` (prod) |
+
+> [!IMPORTANT]
+> Este diseño multi-contexto está pensado para un único operador o como repositorio plantilla maestro. Si el contexto `work` se comparte en el futuro con otros miembros de una organización, debe extraerse a un repositorio corporativo independiente para no exponer inventarios ni configuraciones personales.
 
 ---
 
@@ -84,18 +89,18 @@ flowchart LR
 | Dimensión Técnica | Ambiente Local (`local`) | Ambiente Staging (`staging`) | Ambiente Producción (`prod`) |
 |---|---|---|---|
 | **Destinatarios** | Desarrolladores en sus estaciones de trabajo | Equipo QA y despliegues de validación | Usuarios finales y clientes |
-| **Aprovisionamiento IaaS** | No aplica (Docker Compose local) | OpenTofu (`work-net-staging`, VM `cpx21`) | OpenTofu (`work-net-prod`, VM `cpx31`) |
+| **Aprovisionamiento IaaS** | No aplica (Docker Compose local) | OpenTofu AWS (`work-net-staging`, EC2 `t3.medium`) | OpenTofu AWS (`work-net-prod`, EC2 `t3.large`) |
 | **Gestión de Configuración** | Makefile (`make dev-up`) | Ansible (`inventories/work/staging`) | Ansible (`inventories/work/prod`) |
-| **Red y Exposición** | `localhost` (puertos directos 5432, 6379) | Red interna + Traefik con TLS en staging | Red interna + Traefik con TLS en prod |
-| **Políticas de Respaldo** | No aplica (volúmenes locales efímeros) | Snapshots de disco programados | Snapshots diarios + respaldos a bucket S3 |
+| **Red y Exposición** | `127.0.0.1` (puertos locales 5432, 6379) | AWS Security Group + UFW + Traefik TLS | AWS Security Group + UFW + Traefik TLS |
+| **Políticas de Respaldo** | No aplica (volúmenes locales efímeros) | EBS `gp3` cifrado | EBS `gp3` cifrado + protección contra terminación activa por defecto |
 
 ---
 
 ## 4. Fronteras Técnicas y No-Duplicación
 
 Cada herramienta del ecosistema tiene un alcance estricto:
-1. **OpenTofu:** Se comunica exclusivamente con la API de nube para crear servidores y redes privadas. No configura software dentro de la máquina.
-2. **Ansible:** Se conecta mediante SSH a la IP generada por OpenTofu. Aplica configuración de kernel, UFW, swap e instala Docker. No crea servidores ni despliega código de negocio.
-3. **UFW (Firewall L3/L4):** Filtra paquetes de red a nivel de kernel. Solo admite tráfico en los puertos 22, 80 y 443.
-4. **Traefik (Proxy Inverso L7):** Inspecciona cabeceras HTTP, enruta por nombre de dominio y administra certificados TLS automáticos.
+1. **OpenTofu:** Se comunica exclusivamente con la API de nube (**AWS**, **GCP** u **OCI**) para crear VPCs/VCNs, firewalls perimetrales de nube, instancias y el usuario inicial `deploy` vía `cloud-init`. No aplica para servidores físicos propios.
+2. **Ansible:** Es 100% agnóstico del proveedor. Se conecta mediante SSH como `deploy` a cualquier servidor Linux (AWS, GCP, OCI o servidor físico on-premise), aplica hardening (`sysctl`, UFW, Fail2ban), swap, Docker y despliega Traefik en `edge_servers`.
+3. **Firewall Nube + UFW (L3/L4):** Security Groups (AWS), Cloud Firewall (GCP) o NSG (OCI) filtran el tráfico antes de llegar a la VM (neutralizando el bypass de `iptables` de Docker) y UFW refuerza el filtrado local. En el servidor físico propio se complementa con el router/firewall de red local.
+4. **Traefik + docker-socket-proxy (Proxy Inverso L7):** Inspecciona cabeceras HTTP, enruta por nombre de dominio y administra certificados TLS automáticos sin montar directamente `/var/run/docker.sock` en el proxy.
 5. **Docker Compose:** Ejecuta y aísla los contenedores de aplicación.

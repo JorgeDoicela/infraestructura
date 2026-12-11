@@ -1,63 +1,47 @@
-# 02 — Aprovisionamiento de Infraestructura con OpenTofu
+# 02 — Aprovisionamiento Multi-Cloud con OpenTofu (AWS, GCP y OCI)
 
 [Volver al Índice General](00-indice-general.md) | [Anterior: Arquitectura General](01-arquitectura-general.md) | [Siguiente: Configuración con Ansible](03-gestion-configuracion-ansible.md)
 
 ---
 
-## 1. Rol de OpenTofu en la Arquitectura
+## 1. Rol de OpenTofu y Estrategia Multi-Cloud
 
-OpenTofu cumple la función exclusiva de **Infraestructura como Código (IaaS)**. Su responsabilidad inicia y termina en la API del proveedor de nube (por defecto Hetzner Cloud):
-* Creación de redes privadas virtuales (VPC) y subredes internas.
-* Aprovisionamiento de instancias de cómputo con sistemas base Debian 12 Minimal.
-* Registro de llaves públicas SSH autorizadas.
-* Exportación de direcciones IP públicas y privadas hacia las salidas del sistema (*outputs*).
+OpenTofu cumple la función exclusiva de **Infraestructura como Código (IaaS)** para los entornos en nube pública (**AWS**, **Google Cloud** y **Oracle Cloud Infrastructure**).
+
+En lugar de mezclar condicionales de distintos proveedores en un mismo módulo, cada nube dispone de sus propios módulos nativos (`network` y `compute`) bajo `tofu/modules/<proveedor>/`, exponiendo todos el **mismo contrato de salidas** (`server_id`, `server_name`, `public_ipv4`, `private_ipv4`, `status`) y aprovisionando el usuario `deploy` vía `cloud-init`.
 
 > [!IMPORTANT]
-> OpenTofu **nunca ejecuta aprovisionamiento de software interno** ni comandos de shell sobre los servidores creados. La configuración interna del sistema operativo es responsabilidad delegada a Ansible.
+> Los **servidores físicos propios (On-Premise)** no pasan por OpenTofu: se gestionan directamente desde Ansible mediante `ansible/inventories/onprem/prod/`.
 
 ---
 
-## 2. Catálogo de Módulos Reutilizables (`tofu/modules/`)
+## 2. Catálogo de Módulos por Proveedor (`tofu/modules/`)
 
-Para mantener el principio DRY (*Don't Repeat Yourself*), la infraestructura se abstrae en dos módulos reutilizables:
+### A. AWS (`tofu/modules/aws/`) — Proveedor Principal
+* **`network`:** Crea VPC, subred pública, Internet Gateway (exportado como `internet_gateway_id`), tabla de rutas y `aws_security_group` (SSH restringible por `ssh_allowed_cidrs` — obligatorio sin valor por defecto en `work/prod` —, `80/tcp`, `443/tcp`).
+* **`compute`:** Consulta dinámicamente la AMI oficial más reciente de **Debian 13** (`owners = ["136693071363"]`, soporta `amd64` y `arm64` Graviton), asigna una **IP elástica fija (`aws_eip`)** con dependencia explícita sobre `module.network`, fuerza **IMDSv2** (`http_tokens = "required"`, `imds_hop_limit = 1` por defecto para aislar contenedores Docker), cifra el volumen raíz **EBS `gp3`**, aplica `lifecycle.ignore_changes = [ami]` y soporta protección contra terminación (`enable_delete_protection`).
 
-### A. Módulo de Red (`tofu/modules/network`)
-Crea la red privada interna del contexto y asigna un rango CIDR para subredes dedicadas.
+### B. Google Cloud (`tofu/modules/gcp/`)
+* **`network`:** Crea VPC personalizada (`auto_create_subnetworks = false`), subred y reglas `google_compute_firewall` (SSH y 80/443) filtradas por etiqueta de red (`infra-edge`).
+* **`compute`:** Reserva IP externa estática, despliega **Debian 13** (`debian-cloud/debian-13`) con **Shielded VM** (`secure_boot`, `vTPM`, `integrity_monitoring`), disco `pd-balanced` y aprovisionamiento de llaves SSH para `deploy` mediante `metadata.ssh-keys` (`google-guest-agent`) junto con `user-data`.
 
-| Variable de Entrada | Tipo | Valor por Defecto | Descripción |
-|---|---|---|---|
-| `network_name` | `string` | *(Obligatorio)* | Nombre asignado a la red privada |
-| `ip_range` | `string` | `"10.0.0.0/16"` | Rango CIDR global para la red |
-| `network_zone` | `string` | `"eu-central"` | Zona geográfica del centro de datos |
-| `subnet_ip_range` | `string` | `"10.0.1.0/24"` | Rango CIDR para la subred de cómputo |
-| `labels` | `map(string)` | `{}` | Etiquetas de contexto y metadatos |
+### C. Oracle Cloud Infrastructure (`tofu/modules/oci/`)
+* **`network`:** Crea VCN, Internet Gateway, Route Table, una Security List vacía (para anular la *Default Security List* abierta de OCI), subred pública y **Network Security Group (NSG)** como única fuente de reglas SSH, 80 y 443.
+* **`compute`:** Soporta shapes flexibles (incluido **`VM.Standard.A1.Flex` ARM Always Free** y `VM.Standard.E4.Flex` x86). Por defecto selecciona la imagen oficial estándar de **Canonical Ubuntu 26.04 LTS** excluyendo variantes `Minimal` mediante filtro `display_name`, y acepta `custom_image_ocid` si deseas importar una imagen personalizada de Debian 13. La IP pública asignada por `assign_public_ip = true` es efímera (a diferencia de la IP estática reservada en AWS y GCP).
 
-**Salidas del Módulo (`outputs`):**
-* `network_id`: Identificador único de la red privada para asociación de interfaces.
-* `network_name`: Nombre de la red registrada.
-* `subnet_ip_range`: Rango CIDR de la subred creada.
+> [!NOTE]
+> En instancias Ubuntu de OCI, Oracle incluye reglas `iptables` por defecto en `/etc/iptables/rules.v4` que pueden filtrar los puertos 80/443 a nivel de SO. Al ejecutar Ansible, el rol `base_hardening` gestiona UFW; verifica que no queden reglas `REJECT` previas si abres tráfico web público en OCI.
 
-### B. Módulo de Cómputo (`tofu/modules/compute`)
-Aprovisiona instancias virtuales enlazadas a la red privada y asigna llaves SSH autorizadas.
+### D. Contrato Unificado de Salidas (`compute/outputs.tf`)
+Los tres proveedores (`aws`, `gcp` y `oci`) exportan exactamente el mismo contrato de salidas para mantener desacoplada la transición hacia Ansible:
 
-| Variable de Entrada | Tipo | Valor por Defecto | Descripción |
-|---|---|---|---|
-| `server_name` | `string` | *(Obligatorio)* | Hostname del servidor |
-| `server_type` | `string` | `"cpx11"` | Tamaño de cómputo (vCPU / RAM) |
-| `image` | `string` | `"debian-12"` | Imagen base del sistema operativo |
-| `location` | `string` | `"fsn1"` | Región o centro de datos |
-| `ssh_public_key` | `string` | *(Obligatorio)* | Contenido de la llave pública SSH autorizada |
-| `network_id` | `string` | *(Obligatorio)* | Identificador de red privada provisto por el módulo de red |
-| `private_ip` | `string` | *(Obligatorio)* | Dirección IPv4 estática dentro de la subred interna |
-| `environment` | `string` | *(Obligatorio)* | Etiqueta de ambiente (`prod`, `staging`) |
-| `labels` | `map(string)` | `{}` | Etiquetas adicionales de auditoría |
-
-**Salidas del Módulo (`outputs`):**
-* `server_id`: Identificador numérico de la instancia.
-* `server_name`: Hostname registrado en la plataforma.
-* `public_ipv4`: Dirección IPv4 pública asignada para tráfico web y SSH.
-* `private_ipv4`: Dirección IPv4 en la red privada interna.
-* `status`: Estado de ejecución de la instancia.
+| Salida | Descripción | AWS | GCP | OCI |
+|---|---|---|---|---|
+| `server_id` | Identificador único de la instancia | `aws_instance.this.id` | `google_compute_instance.this.instance_id` | `oci_core_instance.this.id` |
+| `server_name` | Nombre asignado al nodo | `var.server_name` | `google_compute_instance.this.name` | `oci_core_instance.this.display_name` |
+| `public_ipv4` | IPv4 pública fija/asignada | `aws_eip.this.public_ip` | `google_compute_address.this.address` | `oci_core_instance.this.public_ip` |
+| `private_ipv4` | IPv4 privada en VPC/VCN | `aws_instance.this.private_ip` | `network_interface[0].network_ip` | `oci_core_instance.this.private_ip` |
+| `status` | Estado de la instancia | `aws_instance.this.instance_state` | `google_compute_instance.this.current_status` | `oci_core_instance.this.state` |
 
 ---
 
@@ -65,60 +49,49 @@ Aprovisiona instancias virtuales enlazadas a la red privada y asigna llaves SSH 
 
 ```text
 tofu/environments/
-├── personal/
-│   └── prod/               # Servidor personal (10.10.1.10 en personal-net-prod)
-└── work/
-    ├── staging/            # Servidor staging (10.20.1.10 en work-net-staging)
-    └── prod/               # Servidor produccion (10.30.1.10 en work-net-prod)
+├── work/                           # Entornos corporativos en AWS
+│   ├── staging/                    # EC2 t3.medium (Debian 13, 10.20.1.0/24)
+│   └── prod/                       # EC2 t3.large (Debian 13, 10.30.1.0/24, delete protection)
+└── personal/                       # Entornos personales multi-cloud
+    ├── aws-prod/                   # AWS EC2 t4g.small ARM64 (Debian 13, 10.10.1.0/24)
+    ├── gcp-prod/                   # GCP GCE e2-small (Debian 13, 10.40.1.0/24)
+    └── oci-prod/                   # OCI VM.Standard.A1.Flex ARM (10.50.1.0/24)
 ```
 
-Cada entorno contiene su archivo `main.tf` instanciando los módulos reutilizables con los parámetros correspondientes, su archivo `variables.tf` para parametrización y `outputs.tf` para reportar las IPs generadas.
+Cada entorno incluye `main.tf`, `variables.tf`, `outputs.tf` y `terraform.example.tfvars` (plantilla versionada para copiar a `terraform.tfvars`, ignorado por Git).
 
 ---
 
 ## 4. Gestión de Estado Remoto (`tfstate`)
 
-El archivo de estado contiene el mapeo exacto entre el código declarativo y los recursos reales en la nube. Puede contener direcciones IP internas y metadatos sensibles.
-
 > [!CAUTION]
-> El estado de OpenTofu **nunca debe comitearse a Git**. Está estrictamente bloqueado en el archivo `.gitignore`.
+> El estado de OpenTofu **nunca debe comitearse a Git**. Está estrictamente bloqueado en `.gitignore`.
 
-### Configuración de Backend Remoto en Producción
-Para entornos multi-usuario y pipelines de CI/CD, cada ambiente dispone de un bloque `backend "s3"` listo para descomentar en `main.tf`:
-
-```hcl
-terraform {
-  backend "s3" {
-    bucket                      = "work-infra-tfstate"
-    key                         = "prod/terraform.tfstate"
-    region                      = "auto"
-    skip_credentials_validation = true
-    skip_region_validation      = true
-  }
-}
-```
-
-Este esquema es compatible con Cloudflare R2, AWS S3, MinIO o Hetzner Object Storage, y garantiza cifrado en reposo y bloqueo de concurrencia distribuido (*state locking*).
+Cada entorno incluye un bloque `backend` listo para descomentar según el proveedor:
+* **AWS (`work/*`, `personal/aws-prod`):** `backend "s3"` con cifrado (`encrypt = true`) y bloqueo nativo `use_lockfile = true` (OpenTofu >= 1.10, sin DynamoDB).
+* **GCP (`personal/gcp-prod`):** `backend "gcs"` en Google Cloud Storage.
+* **OCI (`personal/oci-prod`):** `backend "s3"` apuntando al endpoint S3-compatible de OCI Object Storage.
 
 ---
 
 ## 5. Procedimiento Operativo de Despliegue
 
-Para desplegar un ambiente específico (ejemplo con `personal/prod`):
+Ejemplo para **AWS** (`work/staging` o `personal/aws-prod`):
 
 ```bash
-# 1. Navegar al entorno objetivo
-cd tofu/environments/personal/prod
+# 1. Autenticar con AWS CLI (o perfil dedicado)
+export AWS_PROFILE="mi-perfil-aws"
 
-# 2. Exportar el token de autenticacion del proveedor
-export TF_VAR_hcloud_token="tu_token_aqui"
+# 2. Navegar al entorno objetivo
+cd tofu/environments/personal/aws-prod
 
-# 3. Inicializar modulos y proveedores
+# 3. Crear archivo local de variables (ignorado por Git) y asignar llave SSH real
+cp terraform.example.tfvars terraform.tfvars
+
+# 4. Inicializar, planificar y aplicar
 tofu init
-
-# 4. Generar y revisar el plan de ejecucion
 tofu plan -out=tfplan
-
-# 5. Aplicar los cambios planificados
 tofu apply tfplan
 ```
+
+Para **GCP** usa `gcloud auth application-default login` en `tofu/environments/personal/gcp-prod`, y para **OCI** configura `~/.oci/config` en `tofu/environments/personal/oci-prod`.

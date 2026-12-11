@@ -3,6 +3,8 @@ services:
     image: nginx:alpine
     container_name: work_api_staging
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     networks:
       - web_gateway
     labels:

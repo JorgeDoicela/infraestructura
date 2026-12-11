@@ -3,3 +3,14 @@
   ansible.builtin.service:
     name: ssh
     state: restarted
+
+- name: Recargar y reiniciar SSH socket
+  ansible.builtin.systemd_service:
+    name: ssh.socket
+    daemon_reload: true
+    state: restarted
+
+- name: Reiniciar Fail2ban
+  ansible.builtin.service:
+    name: fail2ban
+    state: restarted

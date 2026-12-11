@@ -1,0 +1,24 @@
+---
+# Variables globales para servidor fisico propio (On-Premise / Bare-Metal)
+context: "onprem"
+environment: "prod"
+timezone: "UTC"
+
+# Parametros de Hardening SSH y red
+ssh_port: 22
+permit_root_login: "no"
+password_authentication: "no"
+# Modo loose (2) para compatibilidad con ruteo asimetrico en VPNs (Tailscale / WireGuard)
+sysctl_rp_filter: 2
+
+# Configuracion de Swap (ajustar segun RAM fisica del equipo)
+swap_size_gb: 8
+swap_file_path: "/swapfile"
+
+# Configuracion de Docker
+docker_data_root: "/var/lib/docker"
+docker_log_max_size: "50m"
+docker_log_max_file: "3"
+
+# Configuracion de Traefik Edge (si el nodo pertenece a edge_servers)
+traefik_acme_email: "jorge@personal.dev"

@@ -1,0 +1,9 @@
+# Endurecimiento SSH gestionado por Ansible - Prioridad 00 (prevalece sobre 50-cloud-init.conf)
+Port {{ ssh_port }}
+PermitRootLogin {{ permit_root_login }}
+PasswordAuthentication {{ password_authentication }}
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+X11Forwarding no
+MaxAuthTries 3
+AllowAgentForwarding no

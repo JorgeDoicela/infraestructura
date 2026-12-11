@@ -25,7 +25,7 @@ flowchart LR
     Dev --> Key2["Clave: ~/.vault-personal"]
 
     Key1 -->|Descifra solo| VaultWork["Variables en work/*/group_vars/all.yaml"]
-    Key2 -->|Descifra solo| VaultPers["Variables en personal/prod/group_vars/all.yaml"]
+    Key2 -->|Descifra solo| VaultPers["Variables en {personal,onprem}/prod/group_vars/all.yaml"]
 ```
 
 ### Reglas de Operación con Vault
@@ -50,7 +50,7 @@ Los archivos `.tfstate` contienen un mapa detallado de la infraestructura creada
 > [!CAUTION]
 > El estado de OpenTofu nunca debe almacenarse localmente en repositorios públicos.
 * Está bloqueado en `.gitignore` mediante reglas que cubren `*.tfstate`, `*.tfstate.*` y `*.tfstate.backup`.
-* En producción se utiliza un backend S3 remoto (Cloudflare R2, AWS S3 o MinIO) con cifrado del lado del servidor habilitado y bloqueo distribuido mediante DynamoDB o S3 locking nativo.
+* En producción se utiliza un backend remoto cifrado según el proveedor: **AWS S3** con bloqueo nativo (`use_lockfile = true`, OpenTofu >= 1.10), **Google Cloud Storage (GCS)** u **OCI Object Storage**.
 
 ---
 
@@ -62,8 +62,10 @@ El archivo [`.gitignore`](../.gitignore) implementa una política de defensa en 
 |---|---|---|
 | `*.tfstate*` | OpenTofu | Exposición de secretos y topología de red en texto plano |
 | `*.tfvars`, `*.tfvars.json` | OpenTofu | Fuga de tokens de API y contraseñas de entrada |
+| `tfplan`, `*.tfplan` | OpenTofu | Fuga de planes binarios con variables sensibles y estado en texto plano |
 | `.vault-pass*`, `*.vault-key` | Ansible | Fuga de la clave maestra de descifrado de las bóvedas |
 | `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*` | Criptografía | Fuga de llaves privadas SSH y certificados TLS |
+| `*credentials*.json`, `service-account*.json`, `gcp-key*.json`, `oci_api_key*` | Nube (GCP / OCI) | Fuga de credenciales JSON de Service Accounts y llaves API de OCI |
 | `.env`, `.env.*` (excepto `.env.example`) | Runtimes | Fuga de variables de entorno locales de bases de datos |
 | `workloads/**/acme.json` | Edge | Exposición de certificados y llaves privadas TLS de Let's Encrypt |
 
@@ -71,17 +73,27 @@ El archivo [`.gitignore`](../.gitignore) implementa una política de defensa en 
 
 ## 5. Endurecimiento de Seguridad en Servidores (Host Hardening)
 
-El rol [ansible/roles/base_hardening](../ansible/roles/base_hardening) aplica de forma obligatoria las siguientes directivas en cada servidor aprovisionado:
+La seguridad perimetral y del sistema operativo se implementa mediante defensa en profundidad combinando los módulos de red en [`tofu/modules/`](../tofu/modules/) y [`ansible/roles/base_hardening`](../ansible/roles/base_hardening):
 
-1. **Endurecimiento de SSH (`/etc/ssh/sshd_config`):**
-   * `PermitRootLogin no`: Impide que atacantes realicen ataques de fuerza bruta directamente contra el usuario root.
-   * `PasswordAuthentication no`: Cierra por completo la autenticación mediante contraseña. El acceso es exclusivamente posible con llaves criptográficas SSH (preferentemente `Ed25519`).
-   * `X11Forwarding no`: Deshabilita el reenvío gráfico X11.
-2. **Cortafuegos Perimetral (UFW):**
-   * Política entrante: Bloqueo estricto por defecto (`deny`).
-   * Puertos abiertos autorizados: Solo SSH (`22/tcp`), HTTP (`80/tcp`) y HTTPS (`443/tcp`).
-   * Regla `limit` en puerto SSH para bloquear intentos repetitivos automatizados.
-3. **Defensa contra Ataques de Fuerza Bruta (`fail2ban`):**
-   * Supervisa los registros de autenticación del sistema y bloquea automáticamente las direcciones IP que superen el umbral de intentos fallidos.
-4. **Protección contra Agotamiento de Recursos (Docker Logs):**
-   * `/etc/docker/daemon.json` limita el tamaño máximo de registros por contenedor a 50 MB / 100 MB y mantiene un máximo de 3 a 5 rotaciones, evitando que una aplicación con fugas de logs sature la partición raíz del servidor.
+1. **Firewall Perimetral en Nube (AWS Security Group / GCP Firewall / OCI NSG):**
+   * Filtra el tráfico entrante antes de que alcance la instancia virtual, neutralizando el comportamiento por defecto de Docker que inserta reglas en `iptables` por delante de UFW.
+   * Permite únicamente el puerto SSH configurado (restringible por `ssh_allowed_cidrs`), `80/tcp` y `443/tcp`. En servidores físicos propios se complementa con el router/firewall de la red local.
+2. **Endurecimiento de SSH (`/etc/ssh/sshd_config.d/00-infra-hardening.conf`):**
+   * Drop-in con prioridad `00` para prevalecer sobre las configuraciones de `cloud-init` en Debian 13 / Ubuntu 26.04, validado con `sshd -t` (incluyendo override automático de `ssh.socket` en Ubuntu si se configura un puerto personalizado).
+   * `Port {{ ssh_port }}`: Sincroniza el puerto de escucha con las reglas de firewall.
+   * `PermitRootLogin no`: Impide el acceso directo como superusuario; la administración se realiza mediante el usuario `deploy`.
+   * `PasswordAuthentication no`, `KbdInteractiveAuthentication no` y `PubkeyAuthentication yes`: Obliga al uso exclusivo de llaves criptográficas SSH.
+   * `X11Forwarding no`, `MaxAuthTries 3`, `AllowAgentForwarding no`: Reducen la superficie de ataque.
+3. **Cortafuegos Local (UFW):**
+   * Política entrante `deny` y saliente `allow`.
+   * Regla `limit` aplicada **exclusivamente** al puerto SSH para mitigar intentos repetitivos.
+   * Regla `allow` sobre `80/tcp` y `443/tcp` aplicada únicamente a servidores del grupo `edge_servers` (`ufw_allow_web`).
+4. **Defensa contra Fuerza Bruta (`fail2ban`), Parches Automáticos y `sysctl`:**
+   * `/etc/apt/apt.conf.d/20auto-upgrades` activa `unattended-upgrades` de forma periódica.
+   * `/etc/fail2ban/jail.local` habilita el jail `[sshd]` con `backend = systemd` (compatible con Debian 13 + `journald`).
+   * `/etc/sysctl.d/99-infra-hardening.conf` activa `tcp_syncookies`, `rp_filter` (`1` por defecto; `2` en `onprem` para VPNs) y bloquea redirecciones ICMP.
+5. **Aislamiento del Socket Docker y Control de Logs:**
+   * Traefik no monta directamente `/var/run/docker.sock`; consulta la API en modo solo lectura vía `docker-socket-proxy` en una red interna.
+   * `/etc/docker/daemon.json` habilita `"live-restore": true` y limita los registros por contenedor (`50m x 3` o `100m x 5`).
+6. **Validación Continua en CI/CD:**
+   * [`.github/workflows/ci.yaml`](../.github/workflows/ci.yaml) ejecuta `yamllint`, `ansible-playbook --syntax-check`, `ansible-lint`, `docker compose config`, `tofu fmt -check`, `tofu validate` y escaneo de secretos con `gitleaks` bajo permisos de solo lectura (`contents: read`).

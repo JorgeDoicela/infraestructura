@@ -1,0 +1,27 @@
+# Plantilla de proyecto personal aislado detras de Traefik (web_gateway)
+# Para crear un nuevo proyecto:
+#   cp -r workloads/personal/apps/example-app workloads/personal/apps/<mi-proyecto>
+# Despliegue con Ansible:
+#   ansible-playbook -i inventories/personal/prod/hosts.yaml playbooks/deploy-apps.yaml \
+#     -e workload_name=<mi-proyecto> -e workload_src=../workloads/personal/apps/<mi-proyecto>
+services:
+  personal_app:
+    image: nginx:alpine
+    container_name: personal_example_app
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - web_gateway
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.personal_example_app.rule=Host(`app.personal.dev`)"
+      - "traefik.http.routers.personal_example_app.entrypoints=websecure"
+      - "traefik.http.routers.personal_example_app.tls=true"
+      - "traefik.http.routers.personal_example_app.tls.certresolver=letsencrypt"
+      - "traefik.http.services.personal_example_app.loadbalancer.server.port=80"
+
+networks:
+  web_gateway:
+    name: web_gateway
+    external: true

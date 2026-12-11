@@ -8,3 +8,8 @@ all:
           ansible_user: deploy
           ansible_port: 22
           ansible_python_interpreter: /usr/bin/python3
+
+    # Perfil Edge: servidores que ejecutan el proxy perimetral Traefik
+    edge_servers:
+      hosts:
+        work-srv-prod-01: {}

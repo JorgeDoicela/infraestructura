@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   validate-yaml:
     name: Validar sintaxis YAML
@@ -17,12 +20,64 @@ jobs:
       - name: Instalar yamllint
         run: sudo apt-get update && sudo apt-get install -y yamllint
 
-      - name: Ejecutar yamllint sobre Ansible y Workloads
+      - name: Ejecutar yamllint sobre Ansible, Workloads y Workflows
         run: |
-          yamllint -d "{extends: relaxed, rules: {line-length: {max: 200}}}" ansible/ workloads/
+          yamllint -d "{extends: relaxed, rules: {line-length: {max: 200}}}" ansible/ workloads/ .github/
+
+  validate-ansible:
+    name: Validar sintaxis y lint de Ansible
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Instalar Ansible y ansible-lint
+        run: |
+          python -m pip install --upgrade pip
+          pip install "ansible-core>=2.17,<2.23" "ansible-lint>=26.0,<27.0"
+
+      - name: Instalar colecciones requeridas de Ansible
+        working-directory: ansible
+        run: ansible-galaxy collection install -r requirements.yml
+
+      - name: Verificar sintaxis de playbooks contra inventarios
+        working-directory: ansible
+        run: |
+          ansible-playbook -i inventories/personal/prod/hosts.yaml playbooks/site.yaml --syntax-check
+          ansible-playbook -i inventories/onprem/prod/hosts.yaml playbooks/site.yaml --syntax-check
+          ansible-playbook -i inventories/work/staging/hosts.yaml playbooks/site.yaml --syntax-check
+          ansible-playbook -i inventories/work/prod/hosts.yaml playbooks/site.yaml --syntax-check
+          ansible-playbook -i inventories/work/staging/hosts.yaml playbooks/deploy-apps.yaml --syntax-check
+
+      - name: Ejecutar ansible-lint
+        working-directory: ansible
+        run: ansible-lint playbooks/ roles/
+
+  validate-compose:
+    name: Validar manifiestos Docker Compose
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Validar sintaxis y esquema de todos los stacks Compose
+        run: |
+          for file in \
+            workloads/personal/apps/example-app/docker-compose.yaml \
+            workloads/work/staging/docker-compose.yaml \
+            workloads/work/prod/docker-compose.yaml \
+            workloads/work/local/docker-compose.local.yml; do
+            echo "Validando ${file}..."
+            docker compose -f "${file}" --profile "*" config --quiet
+          done
 
   validate-tofu:
-    name: Validar sintaxis OpenTofu
+    name: Validar formato y configuracion OpenTofu
     runs-on: ubuntu-latest
     steps:
       - name: Clonar repositorio
@@ -31,8 +86,39 @@ jobs:
       - name: Instalar OpenTofu
         uses: opentofu/setup-opentofu@v1
         with:
-          tofu_version: 1.8.2
+          tofu_version: 1.13.11
 
-      - name: Formato y validacion de modulos y ambientes Tofu
+      - name: Verificar formato HCL
+        run: tofu fmt -check -recursive tofu/
+
+      - name: Validar modulos y ambientes OpenTofu (AWS, GCP, OCI)
         run: |
-          tofu fmt -check -recursive tofu/
+          for dir in \
+            tofu/modules/aws/network \
+            tofu/modules/aws/compute \
+            tofu/modules/gcp/network \
+            tofu/modules/gcp/compute \
+            tofu/modules/oci/network \
+            tofu/modules/oci/compute \
+            tofu/environments/personal/aws-prod \
+            tofu/environments/personal/gcp-prod \
+            tofu/environments/personal/oci-prod \
+            tofu/environments/work/staging \
+            tofu/environments/work/prod; do
+            echo "Validando ${dir}..."
+            (cd "${dir}" && tofu init -backend=false -input=false && tofu validate)
+          done
+
+  secret-scan:
+    name: Escaneo de secretos en repositorio
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clonar repositorio con historial completo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ejecutar Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

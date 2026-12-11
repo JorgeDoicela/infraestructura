@@ -1,11 +1,18 @@
 ---
+- name: Configurar zona horaria del sistema
+  community.general.timezone:
+    name: "{{ timezone }}"
+
 - name: Actualizar cache de APT e instalar paquetes esenciales de sistema
   ansible.builtin.apt:
     update_cache: true
     cache_valid_time: 3600
     pkg:
+      - sudo
       - ufw
       - fail2ban
+      - python3-systemd
+      - unattended-upgrades
       - curl
       - htop
       - git
@@ -13,18 +20,119 @@
       - gnupg
     state: present
 
-- name: Endurecer configuracion de SSH daemon
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: "{{ item.regexp }}"
-    line: "{{ item.line }}"
+- name: Habilitar actualizaciones automaticas de seguridad (unattended-upgrades)
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+- name: Asegurar usuario administrativo de despliegue sin root
+  ansible.builtin.user:
+    name: "{{ deploy_user }}"
+    groups: sudo
+    append: true
+    shell: /bin/bash
+    create_home: true
     state: present
-    validate: '/usr/sbin/sshd -t -f %s'
-  loop:
-    - { regexp: '^#?PermitRootLogin', line: 'PermitRootLogin {{ permit_root_login }}' }
-    - { regexp: '^#?PasswordAuthentication', line: 'PasswordAuthentication {{ password_authentication }}' }
-    - { regexp: '^#?X11Forwarding', line: 'X11Forwarding no' }
+
+- name: Configurar privilegios sudo para usuario de despliegue
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/{{ deploy_user }}"
+    content: "{{ deploy_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    owner: root
+    group: root
+    mode: '0440'
+    validate: '/usr/sbin/visudo -cf %s'
+
+- name: Asegurar directorio de configuracion modular de SSH (/etc/ssh/sshd_config.d)
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Desplegar endurecimiento prioritario de SSH (/etc/ssh/sshd_config.d/00-infra-hardening.conf)
+  ansible.builtin.template:
+    src: sshd_hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-infra-hardening.conf
+    owner: root
+    group: root
+    mode: '0600'
   notify: Reiniciar SSH
+
+- name: Validar configuracion completa de SSH daemon
+  ansible.builtin.command:
+    cmd: /usr/sbin/sshd -t
+  changed_when: false
+
+- name: Asegurar directorio drop-in para ssh.socket en Ubuntu con puerto personalizado
+  ansible.builtin.file:
+    path: /etc/systemd/system/ssh.socket.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  when:
+    - ansible_distribution == "Ubuntu"
+    - ssh_port | int != 22
+
+- name: Sincronizar puerto de escucha en ssh.socket (Ubuntu 24.04+ / 26.04)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ssh.socket.d/override.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Socket]
+      ListenStream=
+      ListenStream={{ ssh_port }}
+  when:
+    - ansible_distribution == "Ubuntu"
+    - ssh_port | int != 22
+  notify: Recargar y reiniciar SSH socket
+
+- name: Restaurar puerto por defecto en ssh.socket si ssh_port vuelve a 22
+  ansible.builtin.file:
+    path: /etc/systemd/system/ssh.socket.d/override.conf
+    state: absent
+  when:
+    - ansible_distribution == "Ubuntu"
+    - ssh_port | int == 22
+  notify: Recargar y reiniciar SSH socket
+
+- name: Desplegar configuracion de Fail2ban (/etc/fail2ban/jail.local)
+  ansible.builtin.template:
+    src: jail.local.j2
+    dest: /etc/fail2ban/jail.local
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reiniciar Fail2ban
+
+- name: Asegurar que Fail2ban este habilitado e iniciado
+  ansible.builtin.service:
+    name: fail2ban
+    enabled: true
+    state: started
+
+- name: Aplicar parametros sysctl de endurecimiento de red
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-infra-hardening.conf
+    reload: true
+    state: present
+  loop:
+    - { name: 'net.ipv4.tcp_syncookies', value: '1' }
+    - { name: 'net.ipv4.conf.all.rp_filter', value: '{{ sysctl_rp_filter | string }}' }
+    - { name: 'net.ipv4.conf.default.rp_filter', value: '{{ sysctl_rp_filter | string }}' }
+    - { name: 'net.ipv4.conf.all.accept_redirects', value: '0' }
+    - { name: 'net.ipv4.conf.all.send_redirects', value: '0' }
 
 - name: Configurar politicas por defecto en UFW
   community.general.ufw:
@@ -34,15 +142,23 @@
     - { direction: 'incoming', policy: 'deny' }
     - { direction: 'outgoing', policy: 'allow' }
 
-- name: Permitir trafico esencial en UFW (SSH, HTTP, HTTPS)
+- name: Aplicar rate limit en UFW exclusivamente al puerto SSH
   community.general.ufw:
     rule: limit
+    port: "{{ ssh_port | string }}"
+    proto: tcp
+    comment: "SSH con limite de tasa contra fuerza bruta"
+
+- name: Permitir trafico web HTTP y HTTPS en UFW solo en servidores edge
+  community.general.ufw:
+    rule: allow
     port: "{{ item }}"
     proto: tcp
+    comment: "Trafico web perimetral Traefik"
   loop:
-    - "{{ ssh_port }}"
     - "80"
     - "443"
+  when: ufw_allow_web | bool
 
 - name: Habilitar servicio de firewall UFW
   community.general.ufw:

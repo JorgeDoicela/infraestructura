@@ -1,0 +1,5 @@
+---
+swap_size_gb: 2
+swap_file_path: "/swapfile"
+swap_swappiness: 10
+swap_vfs_cache_pressure: 50

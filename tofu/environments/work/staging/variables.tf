@@ -1,24 +1,51 @@
-variable "hcloud_token" {
-  description = "Token de API de Hetzner Cloud para entorno de staging corporativo"
+variable "aws_region" {
+  description = "Region de AWS para staging corporativo"
   type        = string
-  sensitive   = true
-  default     = ""
+  default     = "us-east-1"
 }
 
 variable "ssh_public_key" {
-  description = "Llave SSH publica autorizada para staging"
+  description = "Llave SSH publica autorizada para staging (usuario deploy)"
   type        = string
-  default     = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleWorkStagingDeployKey work-staging@infra"
+
+  validation {
+    condition     = can(regex("^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256) ", var.ssh_public_key))
+    error_message = "Debe proporcionar una llave publica SSH valida (ssh-ed25519, ssh-rsa o ecdsa)."
+  }
 }
 
-variable "location" {
-  description = "Centro de datos de despliegue"
+variable "instance_type" {
+  description = "Tipo de instancia EC2 para staging"
   type        = string
-  default     = "fsn1"
+  default     = "t3.medium" # 2 vCPU, 4 GB RAM
 }
 
-variable "server_type" {
-  description = "Tipo de servidor para staging"
+variable "architecture" {
+  description = "Arquitectura de la AMI Debian 13 (amd64 o arm64)"
   type        = string
-  default     = "cpx21" # 3 vCPU AMD, 4 GB RAM
+  default     = "amd64"
+}
+
+variable "root_volume_size_gb" {
+  description = "Tamano del volumen raiz EBS gp3 cifrado en GB"
+  type        = number
+  default     = 40
+}
+
+variable "ssh_port" {
+  description = "Puerto SSH permitido en el Security Group de AWS"
+  type        = number
+  default     = 22
+}
+
+variable "ssh_allowed_cidrs" {
+  description = "Rangos CIDR IPv4 autorizados para acceso SSH"
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "enable_delete_protection" {
+  description = "Habilitar proteccion contra terminacion accidental en EC2"
+  type        = bool
+  default     = false
 }

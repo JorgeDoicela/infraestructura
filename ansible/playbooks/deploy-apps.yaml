@@ -1,19 +1,46 @@
 ---
 - name: Desplegar y actualizar cargas de trabajo Docker en servidores
-  hosts: all
+  hosts: "{{ target_hosts | default('all') }}"
   become: true
   gather_facts: false
 
   vars:
-    app_target_dir: "/opt/workloads"
+    app_target_base_dir: "/opt/workloads"
+    workload_name: ""
+    workload_src: ""
+
+  pre_tasks:
+    - name: Validar parametros requeridos de despliegue
+      ansible.builtin.assert:
+        that:
+          - workload_name | length > 0
+          - workload_src | length > 0
+        fail_msg: >-
+          Debe indicar -e workload_name=<nombre> y -e workload_src=<ruta_local_compose_dir>.
+          Ejemplo: ansible-playbook -i inventories/work/staging/hosts.yaml playbooks/deploy-apps.yaml
+          -e workload_name=api -e workload_src=../workloads/work/staging
 
   tasks:
-    - name: Asegurar que el directorio de cargas de trabajo existe
+    - name: Asegurar que el directorio destino de la carga de trabajo existe
       ansible.builtin.file:
-        path: "{{ app_target_dir }}"
+        path: "{{ app_target_base_dir }}/{{ workload_name }}"
         state: directory
+        owner: root
+        group: root
         mode: '0755'
 
-    - name: Notificar estado de despliegue
-      ansible.builtin.debug:
-        msg: "Servidor {{ inventory_hostname }} listo para recibir docker compose en {{ app_target_dir }}"
+    - name: Copiar manifiestos Docker Compose al servidor remoto
+      ansible.builtin.copy:
+        src: "{{ workload_src }}/"
+        dest: "{{ app_target_base_dir }}/{{ workload_name }}/"
+        owner: root
+        group: root
+        mode: preserve
+        directory_mode: '0755'
+
+    - name: Actualizar y levantar contenedores con Docker Compose v2
+      community.docker.docker_compose_v2:
+        project_src: "{{ app_target_base_dir }}/{{ workload_name }}"
+        state: present
+        pull: always
+        remove_orphans: true

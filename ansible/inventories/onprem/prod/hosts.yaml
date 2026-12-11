@@ -1,0 +1,15 @@
+---
+all:
+  children:
+    onprem_servers:
+      hosts:
+        home-srv-prod-01:
+          ansible_host: 192.168.1.50 # Reemplazar con la IP LAN o VPN (ej. Tailscale/WireGuard) del servidor fisico
+          ansible_user: deploy
+          ansible_port: 22
+          ansible_python_interpreter: /usr/bin/python3
+
+    # Perfil Edge: incluir aqui solo si el servidor fisico expone Traefik (puertos 80/443 o tunel)
+    edge_servers:
+      hosts:
+        home-srv-prod-01: {}

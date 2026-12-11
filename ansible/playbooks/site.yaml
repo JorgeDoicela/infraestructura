@@ -1,11 +1,22 @@
 ---
-- name: Aprovisionar, endurecer e inicializar Docker en el servidor
+- name: Aprovisionar capa base, endurecimiento y Docker en todos los servidores
   hosts: all
   become: true
   gather_facts: true
 
   roles:
     - role: swap
+      tags: [swap, base]
     - role: base_hardening
+      tags: [hardening, base]
     - role: docker
+      tags: [docker, base]
+
+- name: Desplegar gateway perimetral Traefik exclusivamente en servidores edge
+  hosts: edge_servers
+  become: true
+  gather_facts: false
+
+  roles:
     - role: traefik_bootstrap
+      tags: [traefik, edge]

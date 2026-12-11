@@ -1,17 +1,18 @@
 services:
-  # Base de datos relacional PostgreSQL
+  # Base de datos relacional PostgreSQL 18
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: local_postgres
     restart: unless-stopped
+    profiles: ["core", "full"]
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-app_dev}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_password}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
       - ./init-scripts:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-app_dev}"]
@@ -21,31 +22,33 @@ services:
     networks:
       - dev_network
 
-  # Cache y Broker en memoria Redis
-  redis:
-    image: redis:7-alpine
-    container_name: local_redis
+  # Cache y Broker en memoria Valkey 9.0 (fork BSD compatible con Redis)
+  valkey:
+    image: valkey/valkey:9.0-alpine
+    container_name: local_valkey
     restart: unless-stopped
+    profiles: ["core", "full"]
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${VALKEY_PORT:-6379}:6379"
     volumes:
-      - redis_data:/data
+      - valkey_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 5
     networks:
       - dev_network
 
-  # Cola de Mensajes RabbitMQ con interfaz web
+  # Cola de Mensajes RabbitMQ 4 con interfaz web
   rabbitmq:
-    image: rabbitmq:3-management-alpine
+    image: rabbitmq:4-management-alpine
     container_name: local_rabbitmq
     restart: unless-stopped
+    profiles: ["messaging", "full"]
     ports:
-      - "${RABBITMQ_PORT:-5672}:5672"       # Protocolo AMQP
-      - "${RABBITMQ_MGMT_PORT:-15672}:15672" # Panel Web de Administracion
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"       # Protocolo AMQP
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672" # Panel Web de Administracion
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
@@ -59,43 +62,60 @@ services:
     networks:
       - dev_network
 
-  # Almacenamiento de objetos S3 compatible (MinIO)
-  minio:
-    image: minio/minio:RELEASE.2024-05-10T01-41-38Z
-    container_name: local_minio
+  # Almacenamiento de objetos S3 compatible (RustFS - Apache 2.0)
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    container_name: local_rustfs
     restart: unless-stopped
-    command: server /data --console-address ":9001"
+    profiles: ["storage", "full"]
     ports:
-      - "${MINIO_PORT:-9000}:9000"         # API S3
-      - "${MINIO_CONSOLE_PORT:-9001}:9001" # Consola Web MinIO
+      - "127.0.0.1:${RUSTFS_PORT:-9000}:9000"         # API S3
+      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001" # Consola Web RustFS
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: "0.0.0.0:9000"
+      RUSTFS_CONSOLE_ADDRESS: "0.0.0.0:9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfsadmin}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfsadmin}
+      RUSTFS_OBS_LOGGER_LEVEL: info
     volumes:
-      - minio_data:/data
+      - rustfs_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     networks:
       - dev_network
 
   # Servidor SMTP de desarrollo y visor de correos (Mailpit)
   mailpit:
-    image: axllent/mailpit:v1.18
+    image: axllent/mailpit:v1.34
     container_name: local_mailpit
     restart: unless-stopped
+    profiles: ["mail", "full"]
     ports:
-      - "${MAILPIT_SMTP_PORT:-1025}:1025" # Servidor SMTP
-      - "${MAILPIT_HTTP_PORT:-8025}:8025" # Interfaz Web para ver correos enviados
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025" # Servidor SMTP
+      - "127.0.0.1:${MAILPIT_HTTP_PORT:-8025}:8025" # Interfaz Web para ver correos enviados
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8025/livez"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     networks:
       - dev_network
 
 volumes:
   postgres_data:
     name: local_postgres_data
-  redis_data:
-    name: local_redis_data
+  valkey_data:
+    name: local_valkey_data
   rabbitmq_data:
     name: local_rabbitmq_data
-  minio_data:
-    name: local_minio_data
+  rustfs_data:
+    name: local_rustfs_data
 
 networks:
   dev_network:

@@ -1,7 +1,7 @@
 ---
-- name: Crear directorio base para Traefik (/opt/traefik)
+- name: Crear directorio base de datos para Traefik
   ansible.builtin.file:
-    path: /opt/traefik/data
+    path: "{{ traefik_dir }}/data"
     state: directory
     owner: root
     group: root
@@ -9,7 +9,7 @@
 
 - name: Crear archivo de certificados acme.json con permisos estrictos (0600)
   ansible.builtin.file:
-    path: /opt/traefik/data/acme.json
+    path: "{{ traefik_dir }}/data/acme.json"
     state: touch
     owner: root
     group: root
@@ -17,8 +17,33 @@
     modification_time: preserve
     access_time: preserve
 
-- name: Crear red Docker externa para el gateway perimetral (web_gateway)
+- name: Renderizar configuracion estatica de Traefik (traefik.yml)
+  ansible.builtin.template:
+    src: traefik.yml.j2
+    dest: "{{ traefik_dir }}/data/traefik.yml"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reiniciar Traefik
+
+- name: Renderizar manifiesto Docker Compose de Traefik con socket-proxy
+  ansible.builtin.template:
+    src: docker-compose.yaml.j2
+    dest: "{{ traefik_dir }}/docker-compose.yaml"
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Crear red Docker externa para el gateway perimetral
   community.docker.docker_network:
-    name: web_gateway
+    name: "{{ traefik_network_name }}"
     driver: bridge
     state: present
+
+- name: Desplegar stack perimetral Traefik + socket-proxy
+  community.docker.docker_compose_v2:
+    project_src: "{{ traefik_dir }}"
+    state: present
+    pull: missing
+    remove_orphans: true
+  when: traefik_deploy_stack | bool

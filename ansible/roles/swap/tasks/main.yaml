@@ -17,16 +17,22 @@
     group: root
     mode: '0600'
 
-- name: Formatear swapfile
+- name: Verificar si el swapfile esta activo
+  ansible.builtin.command:
+    cmd: "swapon --show=NAME --noheadings"
+  register: active_swaps
+  changed_when: false
+
+- name: Formatear swapfile si no esta activo
   ansible.builtin.command:
     cmd: "mkswap {{ swap_file_path }}"
-  when: not swap_stat.stat.exists
+  when: swap_file_path not in active_swaps.stdout_lines
   changed_when: true
 
-- name: Activar swapfile
+- name: Activar swapfile si no esta activo
   ansible.builtin.command:
     cmd: "swapon {{ swap_file_path }}"
-  when: not swap_stat.stat.exists
+  when: swap_file_path not in active_swaps.stdout_lines
   changed_when: true
 
 - name: Registrar swapfile en /etc/fstab de forma persistente
@@ -36,3 +42,14 @@
     fstype: swap
     opts: sw
     state: present
+
+- name: Ajustar parametros sysctl de gestion de memoria y swap
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-infra-swap.conf
+    reload: true
+    state: present
+  loop:
+    - { name: 'vm.swappiness', value: '{{ swap_swappiness }}' }
+    - { name: 'vm.vfs_cache_pressure', value: '{{ swap_vfs_cache_pressure }}' }

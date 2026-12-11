@@ -15,6 +15,10 @@
 *.tfvars.json
 !*.example.tfvars
 
+# Planes binarios de OpenTofu (contienen variables sensibles y estado en texto plano)
+tfplan
+*.tfplan
+
 # Directorio de inicializacion y plugins
 .terraform/
 .tofu/
@@ -56,6 +60,12 @@ id_ed25519*
 !id_*.example
 *.pfx
 *.p12
+
+# Credenciales de proveedores de nube (GCP / OCI / AWS)
+*credentials*.json
+service-account*.json
+gcp-key*.json
+oci_api_key*
 
 # Archivos de variables de entorno
 .env

@@ -12,12 +12,14 @@ Todas las aplicaciones, APIs y servicios se ejecutan de manera aislada utilizand
 
 ```mermaid
 flowchart TD
-    Internet["Internet (Trafico 80 / 443)"] --> UFW["UFW Firewall (Kernel)"]
-    UFW --> Traefik["Traefik v3 Reverse Proxy (:80 / :443)"]
+    Internet["Internet (Trafico 80 / 443)"] --> CloudFW["Cloud Firewall (AWS SG / GCP / OCI) + UFW"]
+    CloudFW --> Traefik["Traefik v3 Reverse Proxy (:80 / :443)"]
+    Traefik -.->|"Solo lectura (tcp:2375)"| SocketProxy["docker-socket-proxy (red interna)"]
+    SocketProxy -.->|"/var/run/docker.sock:ro"| DockerDaemon["Docker Engine"]
 
     subgraph "Red Docker Externa: web_gateway"
         Traefik -->|Host: api.empresa.com| AppWork["Contenedor: work_api_prod (:80)"]
-        Traefik -->|Host: app.personal.dev| AppPers["Contenedor: personal_app (:80)"]
+        Traefik -->|Host: app.personal.dev| AppPers["Contenedor: personal_example_app (:80)"]
     end
 ```
 
@@ -25,12 +27,13 @@ flowchart TD
 
 ## 2. Arquitectura del Proxy Perimetral Traefik v3
 
-Traefik actúa como el **Ingress Controller** de la máquina. Lee en tiempo real el socket de Docker (`/var/run/docker.sock`) y detecta cuándo un nuevo contenedor se inicia o se detiene.
+Traefik actúa como el **Ingress Controller** de la máquina. En lugar de montar directamente `/var/run/docker.sock` en el contenedor expuesto a Internet, consulta la API de Docker de solo lectura a través de `tecnativa/docker-socket-proxy` sobre una red bridge aislada (`socket_proxy_net` con `internal: true`).
 
 ### Características Implementadas:
 1. **Redirección Forzada a HTTPS:** Todo tráfico recibido en el puerto 80 es redirigido con código HTTP 301 hacia el puerto seguro 443.
 2. **Generación y Renovación de TLS (Let's Encrypt):** Traefik solicita automáticamente certificados criptográficos SSL a Let's Encrypt y los almacena en el archivo seguro `/acme.json` (con permisos `0600`).
 3. **Aislamiento por Defecto:** Traefik tiene la directiva `exposedByDefault: false`. Un contenedor **nunca será expuesto a Internet** a menos que declare explícitamente la etiqueta `traefik.enable=true`.
+4. **Mínimo Privilegio en Socket Docker:** `socket-proxy` deshabilita operaciones de escritura (`POST=0`, `AUTH=0`, `SECRETS=0`) y restringe el acceso a consulta de contenedores, redes y eventos.
 
 ---
 
@@ -54,44 +57,41 @@ Para exponer cualquier contenedor a través de Traefik de forma segura, se decla
 ```text
 workloads/
 ├── personal/
-│   ├── edge/                          # Traefik v3 para proyectos personales
-│   │   ├── docker-compose.yaml
-│   │   └── data/traefik.example.yml
-│   └── apps/                          # Aplicaciones de proyectos propios
-│       └── docker-compose.example.yaml
+│   └── apps/                          # Proyectos propios aislados (uno por subcarpeta)
+│       └── example-app/
+│           └── docker-compose.yaml    # Plantilla desplegable con deploy-apps.yaml
 │
 └── work/
-    ├── edge/                          # Traefik v3 corporativo
-    │   ├── docker-compose.yaml
-    │   └── data/traefik.example.yml
     ├── staging/                       # Cargas de pre-produccion
     │   └── docker-compose.yaml
     ├── prod/                          # Cargas de produccion corporativa
     │   └── docker-compose.yaml
-    └── local/                         # Pila local para el equipo (Postgres, Redis, RabbitMQ)
+    └── local/                         # Pila local (Postgres 18, Valkey 9.0, RabbitMQ 4, RustFS, Mailpit)
         ├── docker-compose.local.yml
         ├── .env.example
         └── Makefile
 ```
 
+> [!NOTE]
+> **Fuente única de verdad del proxy perimetral:** La definición de Traefik y `docker-socket-proxy` reside exclusivamente en [`ansible/roles/traefik_bootstrap/templates/`](../ansible/roles/traefik_bootstrap/templates/) y se despliega en `/opt/traefik` sobre el grupo `edge_servers` mediante `site.yaml`, evitando duplicidad de manifiestos en `workloads/`.
+
 ---
 
 ## 5. Procedimiento Operativo de Despliegue en Servidor
 
-### Paso 1: Inicializar el Proxy Perimetral (Traefik)
+### Paso 1: Proxy Perimetral (Traefik)
+El rol `traefik_bootstrap` de Ansible despliega automáticamente `/opt/traefik` (con `socket-proxy`, `traefik.yml` y `acme.json` en `0600`) en todos los nodos del grupo `edge_servers`. Para operación o reinicio manual directo en el servidor:
 ```bash
-cd /opt/traefik  # O la ruta sincronizada en el servidor
-# Asegurar que acme.json tiene permisos 0600
-chmod 600 data/acme.json
+cd /opt/traefik
 docker compose up -d
 ```
 
-### Paso 2: Desplegar o Actualizar una Aplicación
+### Paso 2: Desplegar o Actualizar una Aplicación (Multi-Proyecto)
+Cada aplicación vive en su propia subcarpeta con su `docker-compose.yaml` (por ejemplo, copiando `workloads/personal/apps/example-app/` hacia `workloads/personal/apps/<mi-proyecto>/`) y se despliega mediante Ansible:
 ```bash
-cd /opt/workloads/app
-# Descargar nuevas imagenes si aplica
-docker compose pull
-# Levantar en segundo plano recreando contenedores modificados
-docker compose up -d --remove-orphans
+cd ansible
+ansible-playbook -i inventories/personal/prod/hosts.yaml playbooks/deploy-apps.yaml \
+  -e workload_name=<mi-proyecto> \
+  -e workload_src=../workloads/personal/apps/<mi-proyecto>
 ```
 Traefik detecta la nueva instancia inmediatamente sin necesidad de recargar la configuración ni reiniciar el proxy perimetral.
