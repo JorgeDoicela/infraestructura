@@ -6,7 +6,7 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      TZ: {{ timezone }}
+      TZ: {{ nginx_edge_timezone }}
     ports:
       - "80:80"
       - "443:443"

@@ -6,7 +6,7 @@ nginx_edge_image: "nginx:1.27-alpine"
 nginx_edge_deploy_stack: true
 nginx_edge_deploy_user: "deploy"
 nginx_edge_tls_common_name: "localhost"
-timezone: "UTC"
+nginx_edge_timezone: "{{ timezone | default('UTC') }}"
 
 # Lista de sitios estaticos SPA (Angular / React) servidos directo desde disco
 # Ejemplo:

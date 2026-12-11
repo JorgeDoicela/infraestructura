@@ -1,0 +1,7 @@
+---
+# Configuracion de ansible-lint para la flota de servidores.
+# Los roles comparten variables de inventario globales definidas en group_vars/all.yaml
+# (ej. timezone, ssh_port, traefik_*), por lo que no se exige prefijo de rol en esas variables.
+profile: basic
+skip_list:
+  - var-naming[no-role-prefix]
