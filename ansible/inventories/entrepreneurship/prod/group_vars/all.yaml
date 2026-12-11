@@ -1,0 +1,35 @@
+---
+# Variables globales para servidores del contexto entrepreneurship
+context: "entrepreneurship"
+environment: "prod"
+timezone: "UTC"
+
+# Parametros de Hardening SSH
+ssh_port: 22
+permit_root_login: "no"
+password_authentication: "no"
+
+# Configuracion de Swap (2 GB recomendados para instancia de 2 GB RAM)
+swap_size_gb: 2
+swap_file_path: "/swapfile"
+
+# Configuracion de Docker
+docker_data_root: "/var/lib/docker"
+docker_log_max_size: "50m"
+docker_log_max_file: "3"
+
+# Configuracion de Nginx Edge (un solo Nginx para estaticos SPA + proxy hacia Docker)
+nginx_edge_tls_common_name: "doicela.dev"
+nginx_edge_deploy_user: "deploy"
+
+# Paginas estaticas (Angular / React) desplegadas via rsync en /opt/www/<root_subdir>
+nginx_edge_static_sites:
+  - name: "doicela-web"
+    server_names: "doicela.dev www.doicela.dev"
+    root_subdir: "doicela-web"
+
+# Aplicaciones fullstack en Docker conectadas a la red externa web_gateway
+nginx_edge_proxy_sites:
+  - name: "api-dotnet"
+    server_names: "api.doicela.dev"
+    upstream: "http://entrepreneurship_api_dotnet:8080"

@@ -1,0 +1,104 @@
+---
+- name: Crear directorios base para Nginx Edge
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ nginx_edge_dir }}", owner: "root", group: "root", mode: "0755" }
+    - { path: "{{ nginx_edge_dir }}/conf.d", owner: "root", group: "root", mode: "0755" }
+    - { path: "{{ nginx_edge_dir }}/certs", owner: "root", group: "root", mode: "0700" }
+    - { path: "{{ nginx_edge_www_root }}", owner: "{{ nginx_edge_deploy_user }}", group: "{{ nginx_edge_deploy_user }}", mode: "0755" }
+
+- name: Crear directorios raiz por cada sitio estatico SPA
+  ansible.builtin.file:
+    path: "{{ nginx_edge_www_root }}/{{ item.root_subdir }}"
+    state: directory
+    owner: "{{ nginx_edge_deploy_user }}"
+    group: "{{ nginx_edge_deploy_user }}"
+    mode: "0755"
+  loop: "{{ nginx_edge_static_sites }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Asegurar paquete openssl instalado para generar certificado TLS inicial
+  ansible.builtin.apt:
+    name: openssl
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Generar certificado TLS autofirmado inicial si no existe Cloudflare Origin Cert
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -x509 -nodes -newkey rsa:2048 -days 3650
+      -keyout {{ nginx_edge_dir }}/certs/origin.key
+      -out {{ nginx_edge_dir }}/certs/origin.crt
+      -subj "/CN={{ nginx_edge_tls_common_name }}"
+    creates: "{{ nginx_edge_dir }}/certs/origin.crt"
+  notify: Recargar configuracion de Nginx Edge
+
+- name: Asegurar permisos estrictos en llave privada TLS (0600)
+  ansible.builtin.file:
+    path: "{{ nginx_edge_dir }}/certs/origin.key"
+    state: file
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Renderizar configuracion base HTTP->HTTPS y servidor por defecto
+  ansible.builtin.template:
+    src: 00-default.conf.j2
+    dest: "{{ nginx_edge_dir }}/conf.d/00-default.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Recargar configuracion de Nginx Edge
+
+- name: Renderizar configuraciones de sitios estaticos SPA
+  ansible.builtin.template:
+    src: static-site.conf.j2
+    dest: "{{ nginx_edge_dir }}/conf.d/static-{{ item.name }}.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ nginx_edge_static_sites }}"
+  loop_control:
+    label: "{{ item.name }}"
+  notify: Recargar configuracion de Nginx Edge
+
+- name: Renderizar configuraciones de reverse proxy para backends Docker
+  ansible.builtin.template:
+    src: proxy-site.conf.j2
+    dest: "{{ nginx_edge_dir }}/conf.d/proxy-{{ item.name }}.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ nginx_edge_proxy_sites }}"
+  loop_control:
+    label: "{{ item.name }}"
+  notify: Recargar configuracion de Nginx Edge
+
+- name: Renderizar manifiesto Docker Compose de Nginx Edge
+  ansible.builtin.template:
+    src: docker-compose.yaml.j2
+    dest: "{{ nginx_edge_dir }}/docker-compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Crear red Docker externa para el gateway perimetral
+  community.docker.docker_network:
+    name: "{{ nginx_edge_network_name }}"
+    driver: bridge
+    state: present
+
+- name: Desplegar stack perimetral Nginx Edge
+  community.docker.docker_compose_v2:
+    project_src: "{{ nginx_edge_dir }}"
+    state: present
+    pull: missing
+    remove_orphans: true
+  when: nginx_edge_deploy_stack | bool

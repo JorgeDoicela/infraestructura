@@ -27,4 +27,9 @@ certificatesResolvers:
     acme:
       email: "{{ traefik_acme_email }}"
       storage: "/acme.json"
+{% if traefik_acme_challenge == 'http' %}
+      httpChallenge:
+        entryPoint: web
+{% else %}
       tlsChallenge: {}
+{% endif %}

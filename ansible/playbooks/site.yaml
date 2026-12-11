@@ -20,3 +20,12 @@
   roles:
     - role: traefik_bootstrap
       tags: [traefik, edge]
+
+- name: Desplegar gateway perimetral Nginx exclusivamente en servidores nginx_edge
+  hosts: nginx_edge_servers
+  become: true
+  gather_facts: false
+
+  roles:
+    - role: nginx_edge
+      tags: [nginx, edge]

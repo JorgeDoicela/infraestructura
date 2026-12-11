@@ -1,0 +1,33 @@
+# Backend .NET para entrepreneurship (detras de Nginx Edge en web_gateway y conectado a PostgreSQL en red interna)
+# Imagen compilada en GitHub Actions y publicada en ghcr.io (linux/amd64)
+# Despliegue con Ansible:
+#   ansible-playbook -i inventories/entrepreneurship/prod/hosts.yaml playbooks/deploy-apps.yaml \
+#     -e workload_name=api-dotnet -e workload_src=../workloads/entrepreneurship/apps/api-dotnet
+#
+# Antes del despliegue real, crear .env en /opt/workloads/api-dotnet/.env (chmod 600, nunca en Git)
+services:
+  api_dotnet:
+    image: "${DOTNET_API_IMAGE:-ghcr.io/jorgedoicela/entrepreneurship-api:latest}"
+    container_name: entrepreneurship_api_dotnet
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Production}"
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__DefaultConnection: "${DB_CONNECTION_STRING:-Host=entrepreneurship_postgres;Port=5432;Database=entrepreneurship;Username=app_user;Password=REPLACE_IN_SERVER_ENV}"
+    networks:
+      - web_gateway
+      - entrepreneurship_internal
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+networks:
+  web_gateway:
+    name: web_gateway
+    external: true
+  entrepreneurship_internal:
+    name: entrepreneurship_internal
+    external: true

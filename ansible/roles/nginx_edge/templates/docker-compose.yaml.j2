@@ -1,0 +1,23 @@
+services:
+  nginx_edge:
+    image: {{ nginx_edge_image }}
+    container_name: nginx_edge
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: {{ timezone }}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - {{ nginx_edge_dir }}/conf.d:/etc/nginx/conf.d:ro
+      - {{ nginx_edge_dir }}/certs:/etc/nginx/certs:ro
+      - {{ nginx_edge_www_root }}:/var/www:ro
+    networks:
+      - {{ nginx_edge_network_name }}
+
+networks:
+  {{ nginx_edge_network_name }}:
+    name: {{ nginx_edge_network_name }}
+    external: true

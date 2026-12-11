@@ -1,0 +1,15 @@
+---
+all:
+  children:
+    entrepreneurship_servers:
+      hosts:
+        entrepreneurship-srv-prod-01:
+          ansible_host: 203.0.113.60 # Reemplazar con server_public_ipv4 exportada por OpenTofu
+          ansible_user: deploy
+          ansible_port: 22
+          ansible_python_interpreter: /usr/bin/python3
+
+    # Perfil Edge Nginx: unico servidor web para estaticos SPA y proxy hacia contenedores Docker
+    nginx_edge_servers:
+      hosts:
+        entrepreneurship-srv-prod-01: {}

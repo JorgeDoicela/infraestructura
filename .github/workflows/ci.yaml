@@ -49,6 +49,7 @@ jobs:
         working-directory: ansible
         run: |
           ansible-playbook -i inventories/personal/prod/hosts.yaml playbooks/site.yaml --syntax-check
+          ansible-playbook -i inventories/entrepreneurship/prod/hosts.yaml playbooks/site.yaml --syntax-check
           ansible-playbook -i inventories/onprem/prod/hosts.yaml playbooks/site.yaml --syntax-check
           ansible-playbook -i inventories/work/staging/hosts.yaml playbooks/site.yaml --syntax-check
           ansible-playbook -i inventories/work/prod/hosts.yaml playbooks/site.yaml --syntax-check
@@ -69,6 +70,8 @@ jobs:
         run: |
           for file in \
             workloads/personal/apps/example-app/docker-compose.yaml \
+            workloads/entrepreneurship/apps/postgres/docker-compose.yaml \
+            workloads/entrepreneurship/apps/api-dotnet/docker-compose.yaml \
             workloads/work/staging/docker-compose.yaml \
             workloads/work/prod/docker-compose.yaml \
             workloads/work/local/docker-compose.local.yml; do
@@ -96,6 +99,7 @@ jobs:
           for dir in \
             tofu/modules/aws/network \
             tofu/modules/aws/compute \
+            tofu/modules/aws/lightsail \
             tofu/modules/gcp/network \
             tofu/modules/gcp/compute \
             tofu/modules/oci/network \
@@ -103,6 +107,7 @@ jobs:
             tofu/environments/personal/aws-prod \
             tofu/environments/personal/gcp-prod \
             tofu/environments/personal/oci-prod \
+            tofu/environments/entrepreneurship/prod \
             tofu/environments/work/staging \
             tofu/environments/work/prod; do
             echo "Validando ${dir}..."
