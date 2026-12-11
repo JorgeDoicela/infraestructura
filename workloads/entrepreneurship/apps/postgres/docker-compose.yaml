@@ -16,7 +16,7 @@ services:
       POSTGRES_USER: "${POSTGRES_USER:-app_user}"
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-REPLACE_IN_SERVER_ENV}"
     volumes:
-      - entrepreneurship_pgdata:/var/lib/postgresql/data
+      - entrepreneurship_pgdata:/var/lib/postgresql
     networks:
       - entrepreneurship_internal
     healthcheck:
