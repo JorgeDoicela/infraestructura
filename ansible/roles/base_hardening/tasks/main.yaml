@@ -154,7 +154,7 @@
     rule: allow
     port: "{{ item }}"
     proto: tcp
-    comment: "Trafico web perimetral Traefik"
+    comment: "Trafico web perimetral HTTP/HTTPS"
   loop:
     - "80"
     - "443"

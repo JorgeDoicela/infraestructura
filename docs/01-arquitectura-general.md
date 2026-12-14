@@ -71,13 +71,14 @@ flowchart LR
 
 ### Matriz Comparativa de Contextos
 
-| Parámetro | Contexto: Proyectos Personales | Contexto: Trabajo (Corporativo) |
-|---|---|---|
-| **Ambientes Soportados** | Nube (`aws-prod`, `gcp-prod`, `oci-prod`) y Físico (`onprem/prod`) | Producción (`prod`), Staging (`staging`) en AWS y Local (`local`) |
-| **Identidad de Cifrado** | `personal` (`--vault-id personal@...`) | `work` (`--vault-id work@...`) |
-| **Dominio y Certificados** | Dominios personales (ej. `personal.dev`) | Dominios corporativos (ej. `empresa.com`) |
-| **Backend de Estado Tofu** | S3 (AWS), GCS (GCP) u OCI Object Storage | AWS S3 corporativo con cifrado y `use_lockfile = true` |
-| **Dimensionamiento Servidor** | AWS `t4g.small` / GCP `e2-small` / OCI `A1.Flex` / Servidor físico | AWS `t3.medium` (staging) / `t3.large` (prod) |
+| Parámetro | Contexto: Proyectos Personales | Contexto: Emprendimiento (`entrepreneurship`) | Contexto: Trabajo (Corporativo) |
+|---|---|---|---|
+| **Ambientes Soportados** | Nube (`aws-prod`, `gcp-prod`, `oci-prod`) y Físico (`onprem/prod`) | Producción (`prod`) en AWS Lightsail | Producción (`prod`), Staging (`staging`) en AWS y Local (`local`) |
+| **Identidad de Cifrado** | `personal` (`--vault-id personal@...`) | `entrepreneurship` (`--vault-id entrepreneurship@...`) | `work` (`--vault-id work@...`) |
+| **Usuario SSH / Edge** | `deploy` / Traefik (`edge_servers`) | `admin` / Nginx Edge (`nginx_edge_servers`) | `deploy` / Traefik (`edge_servers`) |
+| **Dominio y Certificados** | Dominios personales (ej. `personal.dev`) | `doicela.dev` (Cloudflare Full + Origin Cert / TLS en Nginx) | Dominios corporativos (ej. `empresa.com`) |
+| **Backend de Estado Tofu** | S3 (AWS), GCS (GCP) u OCI Object Storage | AWS S3 (`jorgedoicela-entrepreneurship-tfstate`, `use_lockfile = true`) | AWS S3 corporativo con cifrado y `use_lockfile = true` |
+| **Dimensionamiento Servidor** | AWS `t4g.small` / GCP `e2-small` / OCI `A1.Flex` / Servidor físico | AWS Lightsail `small_3_0` (2 GB RAM, Dual-Stack, Debian 13) | AWS `t3.medium` (staging) / `t3.large` (prod) |
 
 > [!IMPORTANT]
 > Este diseño multi-contexto está pensado para un único operador o como repositorio plantilla maestro. Si el contexto `work` se comparte en el futuro con otros miembros de una organización, debe extraerse a un repositorio corporativo independiente para no exponer inventarios ni configuraciones personales.
@@ -100,7 +101,7 @@ flowchart LR
 
 Cada herramienta del ecosistema tiene un alcance estricto:
 1. **OpenTofu:** Se comunica exclusivamente con la API de nube (**AWS**, **GCP** u **OCI**) para crear VPCs/VCNs, firewalls perimetrales de nube, instancias y el usuario inicial `deploy` vía `cloud-init`. No aplica para servidores físicos propios.
-2. **Ansible:** Es 100% agnóstico del proveedor. Se conecta mediante SSH como `deploy` a cualquier servidor Linux (AWS, GCP, OCI o servidor físico on-premise), aplica hardening (`sysctl`, UFW, Fail2ban), swap, Docker y despliega Traefik en `edge_servers`.
-3. **Firewall Nube + UFW (L3/L4):** Security Groups (AWS), Cloud Firewall (GCP) o NSG (OCI) filtran el tráfico antes de llegar a la VM (neutralizando el bypass de `iptables` de Docker) y UFW refuerza el filtrado local. En el servidor físico propio se complementa con el router/firewall de red local.
-4. **Traefik + docker-socket-proxy (Proxy Inverso L7):** Inspecciona cabeceras HTTP, enruta por nombre de dominio y administra certificados TLS automáticos sin montar directamente `/var/run/docker.sock` en el proxy.
+2. **Ansible:** Es 100% agnóstico del proveedor. Se conecta mediante SSH con el usuario configurado (`deploy_user`, por defecto `deploy` o `admin` en Lightsail) a cualquier servidor Linux (AWS, GCP, OCI o servidor físico on-premise), aplica hardening (`sysctl`, UFW, Fail2ban), swap, Docker y despliega el proxy perimetral según el grupo de inventario (`traefik_bootstrap` en `edge_servers` o `nginx_edge` en `nginx_edge_servers`).
+3. **Firewall Nube + UFW (L3/L4):** Security Groups (AWS EC2), Public Ports (AWS Lightsail), Cloud Firewall (GCP) o NSG (OCI) filtran el tráfico antes de llegar a la VM (neutralizando el bypass de `iptables` de Docker) y UFW refuerza el filtrado local. En el servidor físico propio se complementa con el router/firewall de red local.
+4. **Proxy Inverso L7 (`traefik_bootstrap` o `nginx_edge`):** Traefik + `docker-socket-proxy` resuelve escenarios 100% Docker con descubrimiento por etiquetas y ACME automático; `nginx_edge` resuelve escenarios híbridos que sirven SPAs estáticas directo desde `/opt/www` junto con `proxy_pass` hacia contenedores Docker en `web_gateway`.
 5. **Docker Compose:** Ejecuta y aísla los contenedores de aplicación.

@@ -68,7 +68,7 @@ Endurece la seguridad perimetral y el acceso administrativo del servidor:
 6. Configura el cortafuegos `ufw`:
    * Política por defecto entrante: `deny`; saliente: `allow`.
    * Regla `limit` exclusivamente sobre `{{ ssh_port }}/tcp`.
-   * Regla `allow` sobre `80/tcp` y `443/tcp` aplicada exclusivamente a nodos del grupo `edge_servers` (controlado por `ufw_allow_web`).
+   * Regla `allow` sobre `80/tcp` y `443/tcp` aplicada exclusivamente a nodos de los grupos `edge_servers` o `nginx_edge_servers` (controlado por `ufw_allow_web`).
    * Habilitación persistente del cortafuegos.
 
 ### C. Rol `docker`
@@ -80,11 +80,18 @@ Instala y configura el motor de contenedores oficial con soporte para arquitectu
 5. Habilita el servicio `docker` y añade el usuario `deploy` al grupo `docker`.
 
 ### D. Rol `traefik_bootstrap`
-Prepara y despliega el proxy perimetral de forma segura:
+Prepara y despliega el proxy perimetral Traefik v3 de forma segura:
 1. Crea `/opt/traefik/data` y el archivo `/opt/traefik/data/acme.json` con permisos `0600`.
-2. Renderiza `/opt/traefik/data/traefik.yml` inyectando `traefik_acme_email` y apuntando al proxy del socket (`tcp://socket-proxy:2375`).
+2. Renderiza `/opt/traefik/data/traefik.yml` inyectando `traefik_acme_email`, el método de reto ACME (`traefik_acme_challenge`: `"tls"` por defecto o `"http"` para compatibilidad con proxies como Cloudflare) y apuntando al proxy del socket (`tcp://socket-proxy:2375`).
 3. Renderiza `/opt/traefik/docker-compose.yaml` con `tecnativa/docker-socket-proxy:3.4` (red interna aislada) y `traefik:v3.8`.
 4. Crea la red Docker externa `web_gateway`, levanta el stack con `community.docker.docker_compose_v2` y reinicia Traefik automáticamente mediante el handler `Reiniciar Traefik` cuando cambia `traefik.yml`.
+
+### E. Rol `nginx_edge`
+Alternativa perimetral basada en un único contenedor **Nginx (`nginx:1.27-alpine`)** para servidores que combinan sitios estáticos SPA (Angular/React) servidos directo desde disco y backends Docker:
+1. Crea `/opt/nginx-edge/{conf.d,certs}` y `/opt/www/<root_subdir>` (propiedad de `nginx_edge_deploy_user` para despliegues por `rsync`).
+2. Garantiza `openssl` instalado y genera un certificado TLS autofirmado inicial en `/opt/nginx-edge/certs/origin.{crt,key}` (`0600`) solo si no existe (reemplazable por un Cloudflare Origin Certificate).
+3. Renderiza `00-default.conf` (`server_tokens off`, redirección `80 -> 443` y `return 444` para hosts desconocidos), un bloque `static-*.conf` por cada entrada en `nginx_edge_static_sites` (`no-cache` en `index.html`, caché `immutable` en assets y fallback SPA `try_files`) y un bloque `proxy-*.conf` por cada entrada en `nginx_edge_proxy_sites` (con `resolver 127.0.0.11` para tolerar contenedores detenidos al arranque).
+4. Recarga la configuración en caliente sin cortes mediante `nginx -t && nginx -s reload`.
 
 ---
 
@@ -95,10 +102,15 @@ El playbook maestro [`ansible/playbooks/site.yaml`](../ansible/playbooks/site.ya
 | Grupo de Inventario | Roles Aplicados | Tags Disponibles | Uso Típico |
 |---|---|---|---|
 | `all` | `swap`, `base_hardening`, `docker` | `base`, `swap`, `hardening`, `docker` | Todo servidor aprovisionado (app, db, ci, edge). |
-| `edge_servers` | `traefik_bootstrap` | `edge`, `traefik` | Servidores con exposición pública HTTP/HTTPS. En nodos todo-en-uno el mismo host pertenece a ambos grupos. |
+| `edge_servers` | `traefik_bootstrap` | `edge`, `traefik` | Servidores con exposición pública HTTP/HTTPS basada en Traefik v3. |
+| `nginx_edge_servers` | `nginx_edge` | `edge`, `nginx` | Servidores con exposición pública HTTP/HTTPS basada en Nginx único (estáticos SPA en `/opt/www` + proxy a Docker). |
 
 ```text
 ansible/inventories/
+├── entrepreneurship/
+│   └── prod/
+│       ├── hosts.yaml              # Servidor AWS Lightsail (usuario admin, grupo nginx_edge_servers)
+│       └── group_vars/all.yaml     # Variables entrepreneurship (swap: 2 GB, sitios estaticos y proxies Nginx)
 ├── personal/
 │   └── prod/
 │       ├── hosts.yaml              # Servidor personal en nube (AWS / GCP / OCI)

@@ -56,6 +56,15 @@ Para exponer cualquier contenedor a través de Traefik de forma segura, se decla
 
 ```text
 workloads/
+├── entrepreneurship/
+│   └── apps/                          # Cargas Docker del emprendimiento (detras de Nginx Edge)
+│       ├── postgres/                  # PostgreSQL 18 en red interna entrepreneurship_internal
+│       │   ├── docker-compose.yaml
+│       │   └── .env.example
+│       └── api-dotnet/                # Plantilla backend .NET en web_gateway + entrepreneurship_internal
+│           ├── docker-compose.yaml
+│           └── .env.example
+│
 ├── personal/
 │   └── apps/                          # Proyectos propios aislados (uno por subcarpeta)
 │       └── example-app/
@@ -95,3 +104,16 @@ ansible-playbook -i inventories/personal/prod/hosts.yaml playbooks/deploy-apps.y
   -e workload_src=../workloads/personal/apps/<mi-proyecto>
 ```
 Traefik detecta la nueva instancia inmediatamente sin necesidad de recargar la configuración ni reiniciar el proxy perimetral.
+
+---
+
+## 6. Alternativa Perimetral Nginx Edge (`nginx_edge_servers`)
+
+En entornos como `entrepreneurship` donde conviven **páginas estáticas SPA (Angular/React)** con **aplicaciones fullstack en Docker (`.NET` + PostgreSQL)** sin duplicar servidores web:
+- Los sitios estáticos se declaran en `nginx_edge_static_sites` dentro de `group_vars/all.yaml` y sus compilados (`dist/`) se sincronizan por `rsync` hacia `/opt/www/<root_subdir>/` con el usuario definido en `nginx_edge_deploy_user` (ej. `admin`).
+- Los backends Docker se declaran en `nginx_edge_proxy_sites` apuntando al nombre de contenedor sobre la red externa `web_gateway` (ej. `http://entrepreneurship_api_dotnet:8080`) y se despliegan con `deploy-apps.yaml`.
+- Para aplicar nuevos sitios o proxies sin reiniciar el servidor ni tocar otros roles:
+  ```bash
+  cd ansible
+  ansible-playbook -i inventories/entrepreneurship/prod/hosts.yaml playbooks/site.yaml --tags nginx
+  ```

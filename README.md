@@ -7,7 +7,7 @@ El sistema implementa el estándar de la industria desacoplando responsabilidade
 * **Soporte On-Premise / Bare-Metal:** Servidores físicos propios entran directamente en la capa de Ansible sin depender de OpenTofu.
 * **Gestión de Configuración y Hardening:** Ansible (automatización *agentless* vía SSH con soporte multi-bóveda).
 * **Gestión de Cargas de Trabajo:** Docker Compose bajo el principio del *Host Inmaculado*.
-* **Tráfico Perimetral y Terminación TLS:** Traefik v3 con auto-renovación de certificados Let's Encrypt.
+* **Tráfico Perimetral y Terminación TLS:** Traefik v3 (`edge_servers`) con auto-renovación Let's Encrypt o Nginx Edge (`nginx_edge_servers`) para servir sitios estáticos SPA desde `/opt/www` junto con proxy inverso hacia contenedores Docker.
 * **Pila Local para Desarrolladores:** Entorno autocontenido 100% open source (PostgreSQL 18, Valkey 9.0, RabbitMQ 4, RustFS S3, Mailpit).
 
 ---
@@ -81,7 +81,7 @@ ansible-playbook -i inventories/onprem/prod/hosts.yaml playbooks/site.yaml \
 | **IaaS (Tofu)** | `tofu apply tfplan` | Aplica los cambios aprobados contra la API del proveedor de nube. |
 | **SO (Ansible)** | `ansible-galaxy collection install -r requirements.yml` | Instala las colecciones requeridas (`ansible.posix`, `community.general`, `community.docker`). |
 | **SO (Ansible)** | `ansible -i <inventario> all -m ping` | Verifica la conectividad SSH y el intérprete Python en los servidores. |
-| **SO (Ansible)** | `ansible-playbook -i <inventario> playbooks/site.yaml` | Ejecuta capa base en `all` y Traefik solo en `edge_servers` (soporta `--tags swap\|hardening\|docker\|traefik`). |
+| **SO (Ansible)** | `ansible-playbook -i <inventario> playbooks/site.yaml` | Ejecuta capa base en `all`, Traefik en `edge_servers` y Nginx Edge en `nginx_edge_servers` (soporta `--tags swap\|hardening\|docker\|traefik\|nginx`). |
 | **Apps (Ansible)** | `ansible-playbook -i <inventario> playbooks/deploy-apps.yaml -e workload_name=<app> -e workload_src=<ruta>` | Sincroniza y despliega un stack Docker Compose en `/opt/workloads/<app>`. |
 
 ---
@@ -104,10 +104,11 @@ infraestructura/
 │
 ├── tofu/                               # Aprovisionamiento IaaS Multi-Cloud (OpenTofu)
 │   ├── modules/                        # Modulos por proveedor con contrato unificado
-│   │   ├── aws/{network,compute}       # AWS (VPC, SG, EC2 Debian 13, EBS gp3, IMDSv2)
+│   │   ├── aws/{network,compute,lightsail} # AWS (EC2/VPC Debian 13, EBS gp3, IMDSv2 y Lightsail)
 │   │   ├── gcp/{network,compute}       # GCP (VPC, Firewall, GCE Debian 13, Shielded VM)
 │   │   └── oci/{network,compute}       # OCI (VCN, NSG, Compute Flex ARM/x86)
 │   └── environments/                   # Ambientes organizados por contexto y nube
+│       ├── entrepreneurship/           # Emprendimiento en AWS Lightsail (prod)
 │       ├── personal/                   # Proyectos propios (aws-prod, gcp-prod, oci-prod)
 │       └── work/                       # Entornos corporativos en AWS
 │           ├── staging/                # Pre-produccion en AWS
@@ -115,15 +116,18 @@ infraestructura/
 │
 ├── ansible/                            # Configuracion de SO y Hardening (100% agnostico)
 │   ├── ansible.cfg                     # Optimizacion SSH multiplexing y tuberias
+│   ├── .ansible-lint                   # Politica de lint para variables compartidas de inventario
 │   ├── requirements.yml                # Colecciones Ansible requeridas (posix, general, docker)
 │   ├── playbooks/                      # Playbooks maestros (site.yaml, deploy-apps.yaml)
-│   ├── roles/                          # Roles modulares (swap, base_hardening, docker, traefik_bootstrap)
+│   ├── roles/                          # Roles modulares (swap, base_hardening, docker, traefik_bootstrap, nginx_edge)
 │   └── inventories/                    # Inventarios aislados por contexto
+│       ├── entrepreneurship/prod/      # Emprendimiento (AWS Lightsail, usuario admin, Nginx Edge)
 │       ├── personal/prod/              # Servidores personales en nube (AWS / GCP / OCI)
 │       ├── onprem/prod/                # Servidor fisico propio (bare-metal / LAN / VPN)
 │       └── work/                       # Inventarios corporativos (staging, prod)
 │
 ├── workloads/                          # Cargas de trabajo en contenedores (Docker Compose)
+│   ├── entrepreneurship/               # Cargas fullstack del emprendimiento (apps/{postgres,api-dotnet})
 │   ├── personal/                       # Aplicaciones propias aisladas (apps/)
 │   └── work/                           # Cargas corporativas y pila local
 │       ├── staging/                    # Compose stacks para staging

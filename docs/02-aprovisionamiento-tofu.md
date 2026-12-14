@@ -20,6 +20,7 @@ En lugar de mezclar condicionales de distintos proveedores en un mismo módulo, 
 ### A. AWS (`tofu/modules/aws/`) — Proveedor Principal
 * **`network`:** Crea VPC, subred pública, Internet Gateway (exportado como `internet_gateway_id`), tabla de rutas y `aws_security_group` (SSH restringible por `ssh_allowed_cidrs` — obligatorio sin valor por defecto en `work/prod` —, `80/tcp`, `443/tcp`).
 * **`compute`:** Consulta dinámicamente la AMI oficial más reciente de **Debian 13** (`owners = ["136693071363"]`, soporta `amd64` y `arm64` Graviton), asigna una **IP elástica fija (`aws_eip`)** con dependencia explícita sobre `module.network`, fuerza **IMDSv2** (`http_tokens = "required"`, `imds_hop_limit = 1` por defecto para aislar contenedores Docker), cifra el volumen raíz **EBS `gp3`**, aplica `lifecycle.ignore_changes = [ami]` y soporta protección contra terminación (`enable_delete_protection`).
+* **`lightsail`:** Aprovisiona una instancia AWS Lightsail (`debian_13`, plan `small_3_0` Dual-Stack por defecto), par de llaves SSH (`aws_lightsail_key_pair`), IPv4 estática adjunta (`aws_lightsail_static_ip` cuando `ip_address_type != "ipv6"`), reglas de puertos públicos (`22`, `80`, `443`) y script bash de arranque (`user_data`) para el usuario administrativo configurado en `deploy_user`. Exporta `server_id`, `server_arn`, `server_name`, `public_ipv4`, `public_ipv6` y `private_ipv4`.
 
 ### B. Google Cloud (`tofu/modules/gcp/`)
 * **`network`:** Crea VPC personalizada (`auto_create_subnetworks = false`), subred y reglas `google_compute_firewall` (SSH y 80/443) filtradas por etiqueta de red (`infra-edge`).
@@ -49,6 +50,8 @@ Los tres proveedores (`aws`, `gcp` y `oci`) exportan exactamente el mismo contra
 
 ```text
 tofu/environments/
+├── entrepreneurship/               # Entorno de emprendimiento en AWS Lightsail
+│   └── prod/                       # Lightsail small_3_0 Dual-Stack (Debian 13, backend S3 activo)
 ├── work/                           # Entornos corporativos en AWS
 │   ├── staging/                    # EC2 t3.medium (Debian 13, 10.20.1.0/24)
 │   └── prod/                       # EC2 t3.large (Debian 13, 10.30.1.0/24, delete protection)
@@ -68,7 +71,7 @@ Cada entorno incluye `main.tf`, `variables.tf`, `outputs.tf` y `terraform.exampl
 > El estado de OpenTofu **nunca debe comitearse a Git**. Está estrictamente bloqueado en `.gitignore`.
 
 Cada entorno incluye un bloque `backend` listo para descomentar según el proveedor:
-* **AWS (`work/*`, `personal/aws-prod`):** `backend "s3"` con cifrado (`encrypt = true`) y bloqueo nativo `use_lockfile = true` (OpenTofu >= 1.10, sin DynamoDB).
+* **AWS (`work/*`, `personal/aws-prod`, `entrepreneurship/prod`):** `backend "s3"` con cifrado (`encrypt = true`) y bloqueo nativo `use_lockfile = true` (OpenTofu >= 1.10, sin DynamoDB). En `entrepreneurship/prod` está habilitado por defecto contra `jorgedoicela-entrepreneurship-tfstate`.
 * **GCP (`personal/gcp-prod`):** `backend "gcs"` en Google Cloud Storage.
 * **OCI (`personal/oci-prod`):** `backend "s3"` apuntando al endpoint S3-compatible de OCI Object Storage.
 
