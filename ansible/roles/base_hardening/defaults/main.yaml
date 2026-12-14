@@ -8,4 +8,4 @@ fail2ban_bantime: "1h"
 fail2ban_findtime: "10m"
 fail2ban_maxretry: 5
 sysctl_rp_filter: 1
-ufw_allow_web: "{{ 'edge_servers' in group_names }}"
+ufw_allow_web: "{{ ('edge_servers' in group_names) or ('nginx_edge_servers' in group_names) }}"

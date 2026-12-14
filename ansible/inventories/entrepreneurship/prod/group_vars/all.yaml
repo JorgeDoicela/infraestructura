@@ -5,6 +5,7 @@ environment: "prod"
 timezone: "UTC"
 
 # Parametros de Hardening SSH
+deploy_user: "admin"
 ssh_port: 22
 permit_root_login: "no"
 password_authentication: "no"
@@ -20,7 +21,7 @@ docker_log_max_file: "3"
 
 # Configuracion de Nginx Edge (un solo Nginx para estaticos SPA + proxy hacia Docker)
 nginx_edge_tls_common_name: "doicela.dev"
-nginx_edge_deploy_user: "deploy"
+nginx_edge_deploy_user: "admin"
 
 # Paginas estaticas (Angular / React) desplegadas via rsync en /opt/www/<root_subdir>
 nginx_edge_static_sites:

@@ -29,6 +29,7 @@ module "server" {
   blueprint_id           = var.blueprint_id
   bundle_id              = var.bundle_id
   ip_address_type        = var.ip_address_type
+  deploy_user            = "admin"
   ssh_public_key         = var.ssh_public_key
   ssh_port               = var.ssh_port
   ssh_allowed_cidrs      = var.ssh_allowed_cidrs
