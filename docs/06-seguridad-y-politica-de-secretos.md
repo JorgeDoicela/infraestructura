@@ -75,19 +75,19 @@ El archivo [`.gitignore`](../.gitignore) implementa una política de defensa en 
 
 La seguridad perimetral y del sistema operativo se implementa mediante defensa en profundidad combinando los módulos de red en [`tofu/modules/`](../tofu/modules/) y [`ansible/roles/base_hardening`](../ansible/roles/base_hardening):
 
-1. **Firewall Perimetral en Nube (AWS Security Group / GCP Firewall / OCI NSG):**
+1. **Firewall Perimetral en Nube (AWS Security Group / Lightsail Public Ports / GCP Firewall / OCI NSG):**
    * Filtra el tráfico entrante antes de que alcance la instancia virtual, neutralizando el comportamiento por defecto de Docker que inserta reglas en `iptables` por delante de UFW.
    * Permite únicamente el puerto SSH configurado (restringible por `ssh_allowed_cidrs`), `80/tcp` y `443/tcp`. En servidores físicos propios se complementa con el router/firewall de la red local.
 2. **Endurecimiento de SSH (`/etc/ssh/sshd_config.d/00-infra-hardening.conf`):**
    * Drop-in con prioridad `00` para prevalecer sobre las configuraciones de `cloud-init` en Debian 13 / Ubuntu 26.04, validado con `sshd -t` (incluyendo override automático de `ssh.socket` en Ubuntu si se configura un puerto personalizado).
    * `Port {{ ssh_port }}`: Sincroniza el puerto de escucha con las reglas de firewall.
-   * `PermitRootLogin no`: Impide el acceso directo como superusuario; la administración se realiza mediante el usuario `deploy`.
+   * `PermitRootLogin no`: Impide el acceso directo como superusuario; la administración se realiza mediante el usuario configurado en `deploy_user` (ej. `deploy` o `admin`).
    * `PasswordAuthentication no`, `KbdInteractiveAuthentication no` y `PubkeyAuthentication yes`: Obliga al uso exclusivo de llaves criptográficas SSH.
    * `X11Forwarding no`, `MaxAuthTries 3`, `AllowAgentForwarding no`: Reducen la superficie de ataque.
 3. **Cortafuegos Local (UFW):**
    * Política entrante `deny` y saliente `allow`.
    * Regla `limit` aplicada **exclusivamente** al puerto SSH para mitigar intentos repetitivos.
-   * Regla `allow` sobre `80/tcp` y `443/tcp` aplicada únicamente a servidores del grupo `edge_servers` (`ufw_allow_web`).
+   * Regla `allow` sobre `80/tcp` y `443/tcp` aplicada únicamente a servidores de los grupos `edge_servers` o `nginx_edge_servers` (`ufw_allow_web`).
 4. **Defensa contra Fuerza Bruta (`fail2ban`), Parches Automáticos y `sysctl`:**
    * `/etc/apt/apt.conf.d/20auto-upgrades` activa `unattended-upgrades` de forma periódica.
    * `/etc/fail2ban/jail.local` habilita el jail `[sshd]` con `backend = systemd` (compatible con Debian 13 + `journald`).

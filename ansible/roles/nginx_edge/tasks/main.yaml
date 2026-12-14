@@ -23,9 +23,11 @@
   loop_control:
     label: "{{ item.name }}"
 
-- name: Asegurar paquete openssl instalado para generar certificado TLS inicial
+- name: Asegurar paquetes openssl y rsync instalados para TLS inicial y despliegues estaticos
   ansible.builtin.apt:
-    name: openssl
+    name:
+      - openssl
+      - rsync
     state: present
     update_cache: true
     cache_valid_time: 3600
