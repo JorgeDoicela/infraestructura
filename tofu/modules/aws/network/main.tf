@@ -76,21 +76,23 @@ resource "aws_vpc_security_group_ingress_rule" "ssh" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "http" {
+  for_each          = toset(var.web_allowed_cidrs)
   security_group_id = aws_security_group.edge.id
   description       = "Trafico HTTP perimetral (redireccion a HTTPS)"
   ip_protocol       = "tcp"
   from_port         = 80
   to_port           = 80
-  cidr_ipv4         = "0.0.0.0/0"
+  cidr_ipv4         = each.value
 }
 
 resource "aws_vpc_security_group_ingress_rule" "https" {
+  for_each          = toset(var.web_allowed_cidrs)
   security_group_id = aws_security_group.edge.id
-  description       = "Trafico HTTPS perimetral (Traefik Edge)"
+  description       = "Trafico HTTPS perimetral (Traefik / Nginx Edge)"
   ip_protocol       = "tcp"
   from_port         = 443
   to_port           = 443
-  cidr_ipv4         = "0.0.0.0/0"
+  cidr_ipv4         = each.value
 }
 
 resource "aws_vpc_security_group_egress_rule" "all_outbound" {

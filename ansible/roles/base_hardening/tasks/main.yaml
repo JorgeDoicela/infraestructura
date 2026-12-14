@@ -3,16 +3,19 @@
   community.general.timezone:
     name: "{{ timezone }}"
 
-- name: Actualizar cache de APT e instalar paquetes esenciales de sistema
+- name: Actualizar cache de APT e instalar paquetes esenciales de sistema y seguridad
   ansible.builtin.apt:
     update_cache: true
     cache_valid_time: 3600
     pkg:
       - sudo
       - ufw
+      - nftables
       - fail2ban
       - python3-systemd
       - unattended-upgrades
+      - apt-listchanges
+      - needrestart
       - curl
       - htop
       - git
@@ -30,6 +33,32 @@
       APT::Periodic::Update-Package-Lists "1";
       APT::Periodic::Unattended-Upgrade "1";
 
+- name: Configurar politica de limpieza de kernels y reinicio programado en unattended-upgrades
+  ansible.builtin.template:
+    src: 51infra-unattended-upgrades.j2
+    dest: /etc/apt/apt.conf.d/51infra-unattended-upgrades
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Asegurar directorio de configuracion modular para needrestart
+  ansible.builtin.file:
+    path: /etc/needrestart/conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Configurar reinicio automatico de servicios con librerias obsoletas en needrestart
+  ansible.builtin.copy:
+    dest: /etc/needrestart/conf.d/99-infra-auto.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      # Configuracion gestionada por Ansible - Reinicio automatico tras parches de seguridad
+      $nrconf{restart} = '{{ "a" if (needrestart_auto_restart | bool) else "l" }}';
+
 - name: Asegurar usuario administrativo de despliegue sin root
   ansible.builtin.user:
     name: "{{ deploy_user }}"
@@ -38,6 +67,14 @@
     shell: /bin/bash
     create_home: true
     state: present
+
+- name: Restringir permisos del directorio home del usuario de despliegue (0750)
+  ansible.builtin.file:
+    path: "/home/{{ deploy_user }}"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: '0750'
 
 - name: Configurar privilegios sudo para usuario de despliegue
   ansible.builtin.copy:
@@ -120,19 +157,82 @@
     enabled: true
     state: started
 
-- name: Aplicar parametros sysctl de endurecimiento de red
-  ansible.posix.sysctl:
-    name: "{{ item.name }}"
-    value: "{{ item.value }}"
-    sysctl_file: /etc/sysctl.d/99-infra-hardening.conf
-    reload: true
-    state: present
-  loop:
-    - { name: 'net.ipv4.tcp_syncookies', value: '1' }
-    - { name: 'net.ipv4.conf.all.rp_filter', value: '{{ sysctl_rp_filter | string }}' }
-    - { name: 'net.ipv4.conf.default.rp_filter', value: '{{ sysctl_rp_filter | string }}' }
-    - { name: 'net.ipv4.conf.all.accept_redirects', value: '0' }
-    - { name: 'net.ipv4.conf.all.send_redirects', value: '0' }
+- name: Desplegar perfil completo de endurecimiento sysctl (/etc/sysctl.d/99-infra-hardening.conf)
+  ansible.builtin.template:
+    src: 99-infra-hardening.conf.j2
+    dest: /etc/sysctl.d/99-infra-hardening.conf
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Recargar sysctl
+
+- name: Deshabilitar generacion de core dumps en limits.d
+  ansible.builtin.copy:
+    dest: /etc/security/limits.d/99-infra-hardening.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      # Endurecimiento gestionado por Ansible - Evita volcado de memoria sensible a disco
+      * soft core 0
+      * hard core 0
+
+- name: Asegurar directorio drop-in de systemd-journald
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Limitar consumo de disco de systemd-journald
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/99-infra-size.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Journal]
+      SystemMaxUse={{ journald_max_use }}
+      RuntimeMaxUse={{ journald_runtime_max_use }}
+      MaxRetentionSec={{ journald_max_retention }}
+  notify: Reiniciar systemd-journald
+
+- name: Recopilar estado de servicios systemd para ajustes condicionales
+  ansible.builtin.service_facts:
+
+- name: Asegurar directorio drop-in de systemd-resolved
+  ansible.builtin.file:
+    path: /etc/systemd/resolved.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  when:
+    - disable_llmnr_mdns | bool
+    - "'systemd-resolved.service' in ansible_facts.services"
+
+- name: Deshabilitar LLMNR y MulticastDNS en systemd-resolved
+  ansible.builtin.copy:
+    dest: /etc/systemd/resolved.conf.d/99-infra-disable-llmnr.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Resolve]
+      LLMNR=no
+      MulticastDNS=no
+  when:
+    - disable_llmnr_mdns | bool
+    - "'systemd-resolved.service' in ansible_facts.services"
+  notify: Reiniciar systemd-resolved
+
+- name: Asegurar soporte IPv6 habilitado en configuracion de UFW
+  ansible.builtin.lineinfile:
+    path: /etc/default/ufw
+    regexp: '^IPV6='
+    line: 'IPV6=yes'
+  notify: Recargar UFW
 
 - name: Configurar politicas por defecto en UFW
   community.general.ufw:
@@ -141,6 +241,7 @@
   loop:
     - { direction: 'incoming', policy: 'deny' }
     - { direction: 'outgoing', policy: 'allow' }
+    - { direction: 'routed', policy: 'deny' }
 
 - name: Aplicar rate limit en UFW exclusivamente al puerto SSH
   community.general.ufw:
@@ -163,3 +264,50 @@
 - name: Habilitar servicio de firewall UFW
   community.general.ufw:
     state: enabled
+
+- name: Asegurar directorio de reglas nftables auxiliares (/etc/nftables.d)
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0750'
+  when: block_cloud_imds_non_root | bool
+
+- name: Desplegar regla nftables aislada contra acceso no-root y de contenedores a IMDS
+  ansible.builtin.template:
+    src: imds-guard.nft.j2
+    dest: /etc/nftables.d/imds-guard.nft
+    owner: root
+    group: root
+    mode: '0640'
+    validate: '/usr/sbin/nft -c -f %s'
+  when: block_cloud_imds_non_root | bool
+  notify: Recargar guardia nftables IMDS
+
+- name: Desplegar unidad systemd persistente para guardia nftables IMDS
+  ansible.builtin.template:
+    src: infra-imds-guard.service.j2
+    dest: /etc/systemd/system/infra-imds-guard.service
+    owner: root
+    group: root
+    mode: '0644'
+  when: block_cloud_imds_non_root | bool
+  notify: Recargar guardia nftables IMDS
+
+- name: Habilitar e iniciar guardia nftables IMDS
+  ansible.builtin.systemd_service:
+    name: infra-imds-guard.service
+    daemon_reload: true
+    enabled: true
+    state: started
+  when: block_cloud_imds_non_root | bool
+
+- name: Deshabilitar guardia nftables IMDS cuando no esta activa en inventario
+  ansible.builtin.systemd_service:
+    name: infra-imds-guard.service
+    enabled: false
+    state: stopped
+  when:
+    - not (block_cloud_imds_non_root | bool)
+    - "'infra-imds-guard.service' in ansible_facts.services"

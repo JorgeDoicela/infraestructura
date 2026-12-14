@@ -1,0 +1,36 @@
+# Endurecimiento de red y kernel gestionado por Ansible - No editar manualmente
+
+# Red IPv4
+net.ipv4.tcp_syncookies = 1
+net.ipv4.tcp_rfc1337 = 1
+net.ipv4.conf.all.rp_filter = {{ sysctl_rp_filter }}
+net.ipv4.conf.default.rp_filter = {{ sysctl_rp_filter }}
+{% if ansible_facts['default_ipv4']['interface'] is defined and ansible_facts['default_ipv4']['interface'] | length > 0 %}
+# Sobrescribe /usr/lib/sysctl.d/50-default.conf en Debian 13 (*.rp_filter = 2) sobre la interfaz activa
+net.ipv4.conf.{{ ansible_facts['default_ipv4']['interface'] | replace('.', '/') }}.rp_filter = {{ sysctl_rp_filter }}
+{% endif %}
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv4.conf.all.secure_redirects = 0
+net.ipv4.conf.default.secure_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv4.icmp_echo_ignore_broadcasts = 1
+net.ipv4.icmp_ignore_bogus_error_responses = 1
+
+# Red IPv6 (prefijo '-' tolera hosts con IPv6 deshabilitado en kernel)
+-net.ipv6.conf.all.accept_redirects = 0
+-net.ipv6.conf.default.accept_redirects = 0
+-net.ipv6.conf.all.accept_source_route = 0
+-net.ipv6.conf.default.accept_source_route = 0
+
+# Seguridad del kernel y memoria
+kernel.kptr_restrict = 1
+kernel.dmesg_restrict = 1
+-kernel.yama.ptrace_scope = 1
+kernel.randomize_va_space = 2
+fs.suid_dumpable = 0
+fs.protected_hardlinks = 1
+fs.protected_symlinks = 1

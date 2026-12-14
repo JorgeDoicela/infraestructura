@@ -2,6 +2,9 @@
 docker_data_root: "/var/lib/docker"
 docker_log_max_size: "50m"
 docker_log_max_file: "3"
+docker_enable_prune_timer: true
+docker_prune_schedule: "Sun *-*-* 04:30:00"
+docker_prune_until: "168h"
 docker_users:
   - "{{ deploy_user | default('deploy') }}"
 docker_arch_map:

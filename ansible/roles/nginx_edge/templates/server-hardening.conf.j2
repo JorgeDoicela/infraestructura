@@ -1,0 +1,19 @@
+# Endurecimiento TLS, mTLS y timeouts anti-Slowloris por servidor gestionados por Ansible
+ssl_certificate     /etc/nginx/certs/origin.crt;
+ssl_certificate_key /etc/nginx/certs/origin.key;
+ssl_protocols       TLSv1.2 TLSv1.3;
+ssl_prefer_server_ciphers on;
+{% if nginx_edge_cloudflare_mtls | bool %}
+ssl_client_certificate /etc/nginx/certs/cloudflare-origin-pull-ca.pem;
+ssl_verify_client on;
+error_page 495 496 = @mtls_reject;
+location @mtls_reject {
+    return 444;
+}
+{% endif %}
+
+client_max_body_size {{ nginx_edge_client_max_body_size }};
+client_body_timeout {{ nginx_edge_client_body_timeout }};
+client_header_timeout {{ nginx_edge_client_header_timeout }};
+send_timeout {{ nginx_edge_send_timeout }};
+keepalive_timeout {{ nginx_edge_keepalive_timeout }};

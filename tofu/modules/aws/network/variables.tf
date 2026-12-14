@@ -38,6 +38,12 @@ variable "ssh_allowed_cidrs" {
   default     = ["0.0.0.0/0"]
 }
 
+variable "web_allowed_cidrs" {
+  description = "Lista de rangos CIDR IPv4 autorizados para trafico web (80/443); restringible a rangos de Cloudflare"
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
 variable "tags" {
   description = "Etiquetas comunes para los recursos de red en AWS"
   type        = map(string)

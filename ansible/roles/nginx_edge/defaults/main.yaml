@@ -8,6 +8,37 @@ nginx_edge_deploy_user: "deploy"
 nginx_edge_tls_common_name: "localhost"
 nginx_edge_timezone: "{{ timezone | default('UTC') }}"
 
+# Certificados TLS opcionales desde Ansible Vault (si se dejan vacios se genera autofirmado inicial)
+nginx_edge_tls_cert_content: ""
+nginx_edge_tls_key_content: ""
+
+# Cloudflare Authenticated Origin Pulls (mTLS): rechaza conexiones directas a :443 sin certificado de Cloudflare
+nginx_edge_cloudflare_mtls: false
+nginx_edge_cloudflare_ca_url: "https://developers.cloudflare.com/ssl/static/authenticated_origin_pull_ca.pem"
+
+# Redireccion HTTP (80 -> 443) solo para dominios declarados; hosts desconocidos/IP directa siempre reciben 444
+nginx_edge_http_redirect_known_hosts: true
+
+# Cabeceras de seguridad HTTP (snippet centralizado)
+nginx_edge_enable_hsts: true
+nginx_edge_hsts_max_age: 31536000
+nginx_edge_hsts_include_subdomains: false
+
+# Proteccion anti-Slowloris y limites HTTP
+nginx_edge_client_max_body_size: "10m"
+nginx_edge_client_body_timeout: "10s"
+nginx_edge_client_header_timeout: "10s"
+nginx_edge_send_timeout: "15s"
+nginx_edge_keepalive_timeout: "15s"
+
+# Rate limiting y limite de conexiones simultaneas por IP en memoria compartida
+nginx_edge_enable_rate_limit: true
+nginx_edge_web_rate_limit: "30r/s"
+nginx_edge_web_rate_burst: 60
+nginx_edge_api_rate_limit: "15r/s"
+nginx_edge_api_rate_burst: 30
+nginx_edge_max_conns_per_ip: 20
+
 # Lista de sitios estaticos SPA (Angular / React) servidos directo desde disco
 # Ejemplo:
 # nginx_edge_static_sites:

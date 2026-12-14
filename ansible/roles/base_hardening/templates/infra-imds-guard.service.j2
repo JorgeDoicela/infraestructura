@@ -1,0 +1,15 @@
+[Unit]
+Description=Infra nftables guard against non-root and container IMDS access
+DefaultDependencies=no
+After=network-pre.target
+Before=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/imds-guard.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables.d/imds-guard.nft
+ExecStop=/usr/sbin/nft delete table inet infra_imds_guard
+
+[Install]
+WantedBy=multi-user.target

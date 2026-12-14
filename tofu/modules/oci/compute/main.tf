@@ -76,6 +76,10 @@ resource "oci_core_instance" "this" {
     user_data           = base64encode(local.cloud_init)
   }
 
+  instance_options {
+    are_legacy_imds_endpoints_disabled = true
+  }
+
   freeform_tags = merge(var.tags, {
     environment = var.environment
     managed_by  = "opentofu"

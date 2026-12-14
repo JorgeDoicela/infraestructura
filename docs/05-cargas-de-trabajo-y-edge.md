@@ -96,7 +96,7 @@ docker compose up -d
 ```
 
 ### Paso 2: Desplegar o Actualizar una Aplicación (Multi-Proyecto)
-Cada aplicación vive en su propia subcarpeta con su `docker-compose.yaml` (por ejemplo, copiando `workloads/personal/apps/example-app/` hacia `workloads/personal/apps/<mi-proyecto>/`) y se despliega mediante Ansible:
+Cada aplicación vive en su propia subcarpeta con su `docker-compose.yaml` (con endurecimiento por contenedor: `no-new-privileges:true`, `cap_drop: [ALL]`, límites de memoria y `pids` bajo `deploy.resources.limits`, `read_only: true` en servicios sin estado y red `internal: true` en bases de datos como PostgreSQL) y se despliega mediante Ansible (`deploy-apps.yaml`, que además aplica `0750` al directorio destino y fuerza `0600` sobre cualquier `.env` presente):
 ```bash
 cd ansible
 ansible-playbook -i inventories/personal/prod/hosts.yaml playbooks/deploy-apps.yaml \
@@ -112,6 +112,7 @@ Traefik detecta la nueva instancia inmediatamente sin necesidad de recargar la c
 En entornos como `entrepreneurship` donde conviven **páginas estáticas SPA (Angular/React)** con **aplicaciones fullstack en Docker (`.NET` + PostgreSQL)** sin duplicar servidores web:
 - Los sitios estáticos se declaran en `nginx_edge_static_sites` dentro de `group_vars/all.yaml` y sus compilados (`dist/`) se sincronizan por `rsync` hacia `/opt/www/<root_subdir>/` con el usuario definido en `nginx_edge_deploy_user` (ej. `admin`).
 - Los backends Docker se declaran en `nginx_edge_proxy_sites` apuntando al nombre de contenedor sobre la red externa `web_gateway` (ej. `http://entrepreneurship_api_dotnet:8080`) y se despliegan con `deploy-apps.yaml`.
+- Incluye cabeceras de seguridad centralizadas en `/opt/nginx-edge/snippets/security-headers.conf` (incluidas también en bloques `location` con `add_header`), timeouts anti-Slowloris, rate limiting y límite de conexiones por IP, cierre `444` para hosts desconocidos en puertos `80` y `443`, y soporte opcional para **Cloudflare Authenticated Origin Pulls (mTLS)** activando `nginx_edge_cloudflare_mtls: true`.
 - Para aplicar nuevos sitios o proxies sin reiniciar el servidor ni tocar otros roles:
   ```bash
   cd ansible

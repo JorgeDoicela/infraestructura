@@ -42,6 +42,6 @@ resource "google_compute_firewall" "web" {
     ports    = ["80", "443"]
   }
 
-  source_ranges = ["0.0.0.0/0"]
+  source_ranges = var.web_allowed_cidrs
   target_tags   = [var.edge_network_tag]
 }

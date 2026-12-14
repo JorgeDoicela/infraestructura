@@ -83,10 +83,11 @@ resource "oci_core_network_security_group_security_rule" "ssh" {
 }
 
 resource "oci_core_network_security_group_security_rule" "http" {
+  for_each                  = toset(var.web_allowed_cidrs)
   network_security_group_id = oci_core_network_security_group.edge.id
   direction                 = "INGRESS"
   protocol                  = "6" # TCP
-  source                    = "0.0.0.0/0"
+  source                    = each.value
   source_type               = "CIDR_BLOCK"
   description               = "Trafico HTTP perimetral (redireccion a HTTPS)"
 
@@ -99,12 +100,13 @@ resource "oci_core_network_security_group_security_rule" "http" {
 }
 
 resource "oci_core_network_security_group_security_rule" "https" {
+  for_each                  = toset(var.web_allowed_cidrs)
   network_security_group_id = oci_core_network_security_group.edge.id
   direction                 = "INGRESS"
   protocol                  = "6" # TCP
-  source                    = "0.0.0.0/0"
+  source                    = each.value
   source_type               = "CIDR_BLOCK"
-  description               = "Trafico HTTPS perimetral (Traefik Edge)"
+  description               = "Trafico HTTPS perimetral (Traefik / Nginx Edge)"
 
   tcp_options {
     destination_port_range {

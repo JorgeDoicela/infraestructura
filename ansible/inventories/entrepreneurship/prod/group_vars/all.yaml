@@ -4,11 +4,13 @@ context: "entrepreneurship"
 environment: "prod"
 timezone: "UTC"
 
-# Parametros de Hardening SSH
+# Parametros de Hardening SSH y red
 deploy_user: "admin"
 ssh_port: 22
 permit_root_login: "no"
 password_authentication: "no"
+# AWS Lightsail no soporta metadata_options para IMDSv2 nativo; bloquear 169.254.169.254 para no-root y contenedores
+block_cloud_imds_non_root: true
 
 # Configuracion de Swap (2 GB recomendados para instancia de 2 GB RAM)
 swap_size_gb: 2
@@ -22,6 +24,8 @@ docker_log_max_file: "3"
 # Configuracion de Nginx Edge (un solo Nginx para estaticos SPA + proxy hacia Docker)
 nginx_edge_tls_common_name: "doicela.dev"
 nginx_edge_deploy_user: "admin"
+# Activar a true tras habilitar Authenticated Origin Pulls y proxy naranja en Cloudflare:
+# nginx_edge_cloudflare_mtls: true
 
 # Paginas estaticas (Angular / React) desplegadas via rsync en /opt/www/<root_subdir>
 nginx_edge_static_sites:

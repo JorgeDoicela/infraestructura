@@ -10,8 +10,13 @@ services:
     image: "${DOTNET_API_IMAGE:-ghcr.io/jorgedoicela/entrepreneurship-api:latest}"
     container_name: entrepreneurship_api_dotnet
     restart: unless-stopped
+    read_only: true
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:mode=1777
     environment:
       ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Production}"
       ASPNETCORE_HTTP_PORTS: "8080"
@@ -23,6 +28,7 @@ services:
       resources:
         limits:
           memory: 512M
+          pids: 128
 
 networks:
   web_gateway:

@@ -32,6 +32,12 @@ variable "ssh_allowed_cidrs" {
   default     = ["0.0.0.0/0"]
 }
 
+variable "web_allowed_cidrs" {
+  description = "Rangos CIDR autorizados para trafico web (80/443); restringible a rangos de Cloudflare"
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
 variable "edge_network_tag" {
   description = "Etiqueta de red de GCP aplicada a las instancias perimetrales"
   type        = string

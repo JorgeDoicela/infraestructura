@@ -1,0 +1,10 @@
+[Unit]
+Description=Temporizador semanal de limpieza de recursos Docker sin uso
+
+[Timer]
+OnCalendar={{ docker_prune_schedule }}
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

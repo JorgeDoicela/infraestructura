@@ -52,6 +52,11 @@ variable "ssh_port" {
   description = "Puerto TCP permitido para acceso SSH en el firewall de Lightsail"
   type        = number
   default     = 22
+
+  validation {
+    condition     = var.ssh_port >= 1 && var.ssh_port <= 65535
+    error_message = "El puerto SSH debe estar entre 1 y 65535."
+  }
 }
 
 variable "ssh_allowed_cidrs" {
@@ -62,6 +67,18 @@ variable "ssh_allowed_cidrs" {
 
 variable "ssh_allowed_ipv6_cidrs" {
   description = "Rangos CIDR IPv6 autorizados para acceso SSH"
+  type        = list(string)
+  default     = ["::/0"]
+}
+
+variable "web_allowed_cidrs" {
+  description = "Rangos CIDR IPv4 autorizados para trafico web (80/443); restringible a rangos de Cloudflare"
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "web_allowed_ipv6_cidrs" {
+  description = "Rangos CIDR IPv6 autorizados para trafico web (80/443); restringible a rangos de Cloudflare"
   type        = list(string)
   default     = ["::/0"]
 }

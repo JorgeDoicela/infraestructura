@@ -21,13 +21,13 @@
           -e workload_name=api -e workload_src=../workloads/work/staging
 
   tasks:
-    - name: Asegurar que el directorio destino de la carga de trabajo existe
+    - name: Asegurar que el directorio destino de la carga de trabajo existe con permisos restringidos
       ansible.builtin.file:
         path: "{{ app_target_base_dir }}/{{ workload_name }}"
         state: directory
         owner: root
         group: root
-        mode: '0755'
+        mode: '0750'
 
     - name: Copiar manifiestos Docker Compose al servidor remoto
       ansible.builtin.copy:
@@ -36,7 +36,20 @@
         owner: root
         group: root
         mode: preserve
-        directory_mode: '0755'
+        directory_mode: '0750'
+
+    - name: Verificar si existe archivo .env de secretos en el directorio de despliegue
+      ansible.builtin.stat:
+        path: "{{ app_target_base_dir }}/{{ workload_name }}/.env"
+      register: workload_env_file
+
+    - name: Forzar permisos estrictos (0600) sobre archivo .env de secretos
+      ansible.builtin.file:
+        path: "{{ app_target_base_dir }}/{{ workload_name }}/.env"
+        owner: root
+        group: root
+        mode: '0600'
+      when: workload_env_file.stat.exists
 
     - name: Actualizar y levantar contenedores con Docker Compose v2
       community.docker.docker_compose_v2:

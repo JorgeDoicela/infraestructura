@@ -55,3 +55,15 @@ variable "ssh_allowed_ipv6_cidrs" {
   type        = list(string)
   default     = ["::/0"]
 }
+
+variable "web_allowed_cidrs" {
+  description = "Rangos CIDR IPv4 autorizados para trafico web (80/443); restringible a Cloudflare"
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "web_allowed_ipv6_cidrs" {
+  description = "Rangos CIDR IPv6 autorizados para trafico web (80/443); restringible a Cloudflare"
+  type        = list(string)
+  default     = ["::/0"]
+}

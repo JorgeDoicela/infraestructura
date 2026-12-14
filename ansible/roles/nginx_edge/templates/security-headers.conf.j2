@@ -1,0 +1,9 @@
+# Cabeceras de seguridad HTTP gestionadas por Ansible
+# Se incluye en server y en cada bloque location que declare add_header para evitar perdida por herencia en Nginx
+add_header X-Frame-Options "SAMEORIGIN" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header Cross-Origin-Opener-Policy "same-origin-allow-popups" always;
+{% if nginx_edge_enable_hsts | bool %}
+add_header Strict-Transport-Security "max-age={{ nginx_edge_hsts_max_age }}{% if nginx_edge_hsts_include_subdomains | bool %}; includeSubDomains{% endif %}" always;
+{% endif %}

@@ -75,25 +75,28 @@ El archivo [`.gitignore`](../.gitignore) implementa una política de defensa en 
 
 La seguridad perimetral y del sistema operativo se implementa mediante defensa en profundidad combinando los módulos de red en [`tofu/modules/`](../tofu/modules/) y [`ansible/roles/base_hardening`](../ansible/roles/base_hardening):
 
-1. **Firewall Perimetral en Nube (AWS Security Group / Lightsail Public Ports / GCP Firewall / OCI NSG):**
+1. **Firewall Perimetral en Nube (AWS Security Group / Lightsail Public Ports / GCP Firewall / OCI NSG) y Protección de Metadatos (IMDS):**
    * Filtra el tráfico entrante antes de que alcance la instancia virtual, neutralizando el comportamiento por defecto de Docker que inserta reglas en `iptables` por delante de UFW.
-   * Permite únicamente el puerto SSH configurado (restringible por `ssh_allowed_cidrs`), `80/tcp` y `443/tcp`. En servidores físicos propios se complementa con el router/firewall de la red local.
+   * Permite únicamente el puerto SSH configurado (restringible por `ssh_allowed_cidrs`) y `80/tcp`, `443/tcp` (restringibles por `web_allowed_cidrs` para permitir solo rangos de Cloudflare cuando aplique).
+   * Cierra endpoints legacy de metadatos de nube en todos los proveedores: IMDSv2 obligatorio (`http_tokens = "required"`, `hop_limit = 1`) en AWS EC2, `disable-legacy-endpoints = "TRUE"` y `serial-port-enable = "FALSE"` en GCP, `are_legacy_imds_endpoints_disabled = true` en OCI, y tabla aislada `nftables` (`block_cloud_imds_non_root: true`) para AWS Lightsail que bloquea `169.254.169.254` a procesos no-root y contenedores Docker.
 2. **Endurecimiento de SSH (`/etc/ssh/sshd_config.d/00-infra-hardening.conf`):**
    * Drop-in con prioridad `00` para prevalecer sobre las configuraciones de `cloud-init` en Debian 13 / Ubuntu 26.04, validado con `sshd -t` (incluyendo override automático de `ssh.socket` en Ubuntu si se configura un puerto personalizado).
-   * `Port {{ ssh_port }}`: Sincroniza el puerto de escucha con las reglas de firewall.
-   * `PermitRootLogin no`: Impide el acceso directo como superusuario; la administración se realiza mediante el usuario configurado en `deploy_user` (ej. `deploy` o `admin`).
-   * `PasswordAuthentication no`, `KbdInteractiveAuthentication no` y `PubkeyAuthentication yes`: Obliga al uso exclusivo de llaves criptográficas SSH.
-   * `X11Forwarding no`, `MaxAuthTries 3`, `AllowAgentForwarding no`: Reducen la superficie de ataque.
+   * `Port {{ ssh_port }}`, `PermitRootLogin no`, `PasswordAuthentication no`, `KbdInteractiveAuthentication no` y `PubkeyAuthentication yes`.
+   * `X11Forwarding no`, `AllowAgentForwarding no`, `AllowTcpForwarding no`, `AllowStreamLocalForwarding no`, `PermitTunnel no`, `MaxAuthTries 3`, `LoginGraceTime 30`, `ClientAliveInterval 120`, `ClientAliveCountMax 2` y `DebianBanner no`.
+   * El directorio personal de `deploy_user` se restringe a `0750`.
 3. **Cortafuegos Local (UFW):**
-   * Política entrante `deny` y saliente `allow`.
+   * `IPV6=yes` explícito en `/etc/default/ufw`, política entrante `deny`, saliente `allow` y enrutado (`routed`) `deny`.
    * Regla `limit` aplicada **exclusivamente** al puerto SSH para mitigar intentos repetitivos.
    * Regla `allow` sobre `80/tcp` y `443/tcp` aplicada únicamente a servidores de los grupos `edge_servers` o `nginx_edge_servers` (`ufw_allow_web`).
-4. **Defensa contra Fuerza Bruta (`fail2ban`), Parches Automáticos y `sysctl`:**
-   * `/etc/apt/apt.conf.d/20auto-upgrades` activa `unattended-upgrades` de forma periódica.
-   * `/etc/fail2ban/jail.local` habilita el jail `[sshd]` con `backend = systemd` (compatible con Debian 13 + `journald`).
-   * `/etc/sysctl.d/99-infra-hardening.conf` activa `tcp_syncookies`, `rp_filter` (`1` por defecto; `2` en `onprem` para VPNs) y bloquea redirecciones ICMP.
-5. **Aislamiento del Socket Docker y Control de Logs:**
-   * Traefik no monta directamente `/var/run/docker.sock`; consulta la API en modo solo lectura vía `docker-socket-proxy` en una red interna.
-   * `/etc/docker/daemon.json` habilita `"live-restore": true` y limita los registros por contenedor (`50m x 3` o `100m x 5`).
+4. **Defensa contra Fuerza Bruta (`fail2ban` + `nftables`), Parches Automáticos (`needrestart`), `sysctl` y Superficie Local:**
+   * `/etc/apt/apt.conf.d/20auto-upgrades` + `/etc/apt/apt.conf.d/51infra-unattended-upgrades` activan actualizaciones automáticas, purga de kernels sin uso y ventana configurable de reinicio automático; `/etc/needrestart/conf.d/99-infra-auto.conf` reinicia servicios con librerías obsoletas en RAM.
+   * `/etc/fail2ban/jail.local` usa `banaction = nftables` (con el paquete `nftables` instalado), `backend = systemd` y penalización exponencial (`bantime.increment = true`).
+   * `/etc/sysctl.d/99-infra-hardening.conf` endurece IPv4/IPv6 y kernel (`tcp_syncookies`, `tcp_rfc1337`, `rp_filter` efectivo sobre la interfaz activa anulando `50-default.conf` de Debian 13, `kptr_restrict`, `dmesg_restrict`, `yama.ptrace_scope`, `fs.suid_dumpable = 0`).
+   * Core dumps deshabilitados (`* hard core 0` en `/etc/security/limits.d/99-infra-hardening.conf`), `journald` acotado a `100M` y `LLMNR`/`MulticastDNS` deshabilitados en `systemd-resolved`.
+5. **Aislamiento de Contenedores, Edge, Permisos de Secretos y Control de Disco:**
+   * Traefik consulta Docker vía `docker-socket-proxy` en una red interna, y tanto los proxies perimetrales (`nginx_edge`, `traefik_bootstrap`) como las cargas en `workloads/` aplican `no-new-privileges:true`, `cap_drop: [ALL]`, límites de memoria y `pids` (`deploy.resources.limits`) y `read_only: true` cuando procede; las bases de datos como PostgreSQL corren en redes Docker `internal: true`.
+   * `nginx_edge` centraliza cabeceras de seguridad en snippet (incluyendo HSTS configurable), cierra hosts desconocidos con `444` en `80` y `443`, aplica timeouts anti-Slowloris, rate/connection limiting y soporta Cloudflare mTLS (`ssl_verify_client on`).
+   * `deploy-apps.yaml` aplica `0750` sobre `/opt/workloads/<app>` y fuerza `0600` sobre el archivo `.env` de secretos.
+   * `/etc/docker/daemon.json` habilita `"icc": false`, `"live-restore": true` y rotación de logs (`50m x 3` o `100m x 5`), complementado por `docker-prune.timer` (sin borrar volúmenes).
 6. **Validación Continua en CI/CD:**
    * [`.github/workflows/ci.yaml`](../.github/workflows/ci.yaml) ejecuta `yamllint`, `ansible-playbook --syntax-check`, `ansible-lint`, `docker compose config`, `tofu fmt -check`, `tofu validate` y escaneo de secretos con `gitleaks` bajo permisos de solo lectura (`contents: read`).

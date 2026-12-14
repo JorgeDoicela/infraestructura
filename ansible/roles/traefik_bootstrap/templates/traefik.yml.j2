@@ -3,9 +3,15 @@ api:
   dashboard: false
   insecure: false
 
+ping: {}
+
 entryPoints:
   web:
     address: ":80"
+    transport:
+      respondingTimeouts:
+        readTimeout: {{ traefik_read_timeout }}
+        idleTimeout: {{ traefik_idle_timeout }}
     http:
       redirections:
         entryPoint:
@@ -15,6 +21,10 @@ entryPoints:
 
   websecure:
     address: ":443"
+    transport:
+      respondingTimeouts:
+        readTimeout: {{ traefik_read_timeout }}
+        idleTimeout: {{ traefik_idle_timeout }}
 
 providers:
   docker:

@@ -27,6 +27,7 @@ locals {
       usermod -aG sudo "$${DEPLOY_USER}"
     fi
 
+    chmod 0750 "/home/$${DEPLOY_USER}"
     install -d -m 0700 -o "$${DEPLOY_USER}" -g "$${DEPLOY_USER}" "/home/$${DEPLOY_USER}/.ssh"
     cat <<'SSH_KEY_EOF' > "/home/$${DEPLOY_USER}/.ssh/authorized_keys"
     ${var.ssh_public_key}
@@ -34,8 +35,13 @@ locals {
     chown "$${DEPLOY_USER}:$${DEPLOY_USER}" "/home/$${DEPLOY_USER}/.ssh/authorized_keys"
     chmod 0600 "/home/$${DEPLOY_USER}/.ssh/authorized_keys"
 
-    printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$${DEPLOY_USER}" > "/etc/sudoers.d/90-$${DEPLOY_USER}"
-    chmod 0440 "/etc/sudoers.d/90-$${DEPLOY_USER}"
+    SUDOERS_TMP="/etc/sudoers.d/.90-$${DEPLOY_USER}.tmp"
+    printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$${DEPLOY_USER}" > "$${SUDOERS_TMP}"
+    chmod 0440 "$${SUDOERS_TMP}"
+    if command -v visudo >/dev/null 2>&1; then
+      visudo -cf "$${SUDOERS_TMP}"
+    fi
+    mv "$${SUDOERS_TMP}" "/etc/sudoers.d/90-$${DEPLOY_USER}"
   EOT
 }
 
@@ -96,15 +102,15 @@ resource "aws_lightsail_instance_public_ports" "this" {
     protocol   = "tcp"
     from_port  = 80
     to_port    = 80
-    cidrs      = local.has_ipv4 ? ["0.0.0.0/0"] : []
-    ipv6_cidrs = local.has_ipv6 ? ["::/0"] : []
+    cidrs      = local.has_ipv4 ? var.web_allowed_cidrs : []
+    ipv6_cidrs = local.has_ipv6 ? var.web_allowed_ipv6_cidrs : []
   }
 
   port_info {
     protocol   = "tcp"
     from_port  = 443
     to_port    = 443
-    cidrs      = local.has_ipv4 ? ["0.0.0.0/0"] : []
-    ipv6_cidrs = local.has_ipv6 ? ["::/0"] : []
+    cidrs      = local.has_ipv4 ? var.web_allowed_cidrs : []
+    ipv6_cidrs = local.has_ipv6 ? var.web_allowed_ipv6_cidrs : []
   }
 }

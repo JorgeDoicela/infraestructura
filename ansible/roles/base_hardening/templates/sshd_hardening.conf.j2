@@ -5,5 +5,12 @@ PasswordAuthentication {{ password_authentication }}
 PubkeyAuthentication yes
 KbdInteractiveAuthentication no
 X11Forwarding no
-MaxAuthTries 3
 AllowAgentForwarding no
+AllowTcpForwarding {{ ssh_allow_tcp_forwarding }}
+AllowStreamLocalForwarding no
+PermitTunnel no
+MaxAuthTries {{ ssh_max_auth_tries }}
+LoginGraceTime {{ ssh_login_grace_time }}
+ClientAliveInterval {{ ssh_client_alive_interval }}
+ClientAliveCountMax {{ ssh_client_alive_count_max }}
+DebianBanner no

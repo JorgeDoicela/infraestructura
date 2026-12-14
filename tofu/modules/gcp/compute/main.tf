@@ -59,10 +59,12 @@ resource "google_compute_instance" "this" {
   }
 
   metadata = {
-    enable-oslogin         = "FALSE"
-    block-project-ssh-keys = "TRUE"
-    ssh-keys               = "${var.deploy_user}:${var.ssh_public_key}"
-    user-data              = local.cloud_init
+    enable-oslogin           = "FALSE"
+    block-project-ssh-keys   = "TRUE"
+    disable-legacy-endpoints = "TRUE"
+    serial-port-enable       = "FALSE"
+    ssh-keys                 = "${var.deploy_user}:${var.ssh_public_key}"
+    user-data                = local.cloud_init
   }
 
   labels = merge(var.labels, {

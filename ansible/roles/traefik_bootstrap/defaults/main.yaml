@@ -6,4 +6,8 @@ traefik_network_name: "web_gateway"
 traefik_image: "traefik:v3.8"
 traefik_socket_proxy_image: "tecnativa/docker-socket-proxy:3.4"
 traefik_deploy_stack: true
+traefik_read_timeout: "30s"
+traefik_idle_timeout: "60s"
+traefik_memory_limit: "256M"
+traefik_socket_proxy_memory_limit: "64M"
 timezone: "UTC"

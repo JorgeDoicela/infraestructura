@@ -1,6 +1,11 @@
 # Configuracion gestionada por Ansible - No editar manualmente
 [DEFAULT]
+banaction = {{ fail2ban_banaction }}
+banaction_allports = {{ fail2ban_banaction_allports }}
 bantime = {{ fail2ban_bantime }}
+bantime.increment = {{ fail2ban_bantime_increment | lower }}
+bantime.factor = {{ fail2ban_bantime_factor }}
+bantime.maxtime = {{ fail2ban_bantime_maxtime }}
 findtime = {{ fail2ban_findtime }}
 maxretry = {{ fail2ban_maxretry }}
 backend = systemd

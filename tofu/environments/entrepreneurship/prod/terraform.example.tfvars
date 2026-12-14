@@ -10,3 +10,5 @@ ssh_public_key         = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIReemplazarConLlav
 ssh_port               = 22
 ssh_allowed_cidrs      = ["0.0.0.0/0"]
 ssh_allowed_ipv6_cidrs = ["::/0"]
+web_allowed_cidrs      = ["0.0.0.0/0"]
+web_allowed_ipv6_cidrs = ["::/0"]

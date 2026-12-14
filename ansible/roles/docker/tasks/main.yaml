@@ -6,6 +6,7 @@
     pkg:
       - ca-certificates
       - curl
+      - python3-debian
       - python3-docker
     state: present
 
@@ -23,14 +24,15 @@
     force: false
 
 - name: Agregar repositorio oficial de Docker APT (amd64 / arm64)
-  ansible.builtin.apt_repository:
-    repo: >-
-      deb [arch={{ docker_arch_map[ansible_architecture] | default(ansible_architecture) }}
-      signed-by=/etc/apt/keyrings/docker.asc]
-      https://download.docker.com/linux/{{ ansible_distribution | lower }}
-      {{ ansible_distribution_release }} stable
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: "https://download.docker.com/linux/{{ ansible_distribution | lower }}"
+    suites: "{{ ansible_distribution_release }}"
+    components: stable
+    architectures: "{{ docker_arch_map[ansible_architecture] | default(ansible_architecture) }}"
+    signed_by: /etc/apt/keyrings/docker.asc
     state: present
-    filename: docker
 
 - name: Instalar motor Docker, CLI y Docker Compose plugin
   ansible.builtin.apt:
@@ -52,6 +54,7 @@
     content: |
       {
         "data-root": "{{ docker_data_root }}",
+        "icc": false,
         "live-restore": true,
         "log-driver": "json-file",
         "log-opts": {
@@ -73,3 +76,38 @@
     groups: docker
     append: true
   loop: "{{ docker_users }}"
+
+- name: Desplegar unidad systemd de limpieza periodica de Docker (sin borrar volumenes)
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop:
+    - { src: "docker-prune.service.j2", dest: "docker-prune.service" }
+    - { src: "docker-prune.timer.j2", dest: "docker-prune.timer" }
+  when: docker_enable_prune_timer | bool
+
+- name: Habilitar e iniciar temporizador de limpieza periodica de Docker
+  ansible.builtin.systemd_service:
+    name: docker-prune.timer
+    daemon_reload: true
+    enabled: true
+    state: started
+  when: docker_enable_prune_timer | bool
+
+- name: Verificar existencia de temporizador docker-prune cuando esta deshabilitado
+  ansible.builtin.stat:
+    path: /etc/systemd/system/docker-prune.timer
+  register: docker_prune_timer_file
+  when: not (docker_enable_prune_timer | bool)
+
+- name: Deshabilitar temporizador de limpieza Docker si se desactivo en inventario
+  ansible.builtin.systemd_service:
+    name: docker-prune.timer
+    enabled: false
+    state: stopped
+  when:
+    - not (docker_enable_prune_timer | bool)
+    - docker_prune_timer_file.stat.exists | default(false)

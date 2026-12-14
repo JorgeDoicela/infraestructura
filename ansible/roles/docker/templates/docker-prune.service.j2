@@ -1,0 +1,8 @@
+[Unit]
+Description=Limpieza periodica de contenedores detenidos e imagenes huerfanas de Docker
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker system prune -f --filter until={{ docker_prune_until }}

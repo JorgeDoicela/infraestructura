@@ -1,11 +1,44 @@
 ---
 deploy_user: "deploy"
 timezone: "UTC"
+
+# Hardening SSH
 ssh_port: 22
 permit_root_login: "no"
 password_authentication: "no"
+ssh_allow_tcp_forwarding: "no"
+ssh_max_auth_tries: 3
+ssh_login_grace_time: 30
+ssh_client_alive_interval: 120
+ssh_client_alive_count_max: 2
+
+# Fail2ban (con nftables nativo en Debian 12/13 y Ubuntu + penalizacion progresiva)
+fail2ban_banaction: "nftables"
+fail2ban_banaction_allports: "nftables[type=allports]"
 fail2ban_bantime: "1h"
+fail2ban_bantime_increment: true
+fail2ban_bantime_factor: 2
+fail2ban_bantime_maxtime: "1w"
 fail2ban_findtime: "10m"
 fail2ban_maxretry: 5
+
+# Actualizaciones automaticas y reinicio de servicios con librerias obsoletas
+unattended_upgrades_auto_reboot: true
+unattended_upgrades_reboot_time: "09:00"
+needrestart_auto_restart: true
+
+# Endurecimiento de red y kernel (sysctl)
+# 1 = strict (recomendado por defecto), 2 = loose (VPNs asimetricas como Tailscale/WireGuard)
 sysctl_rp_filter: 1
+
+# Control de disco en systemd-journald
+journald_max_use: "100M"
+journald_runtime_max_use: "50M"
+journald_max_retention: "1month"
+
+# Red local y proteccion de metadatos en proveedores sin IMDSv2 nativo (ej. AWS Lightsail)
+disable_llmnr_mdns: true
+block_cloud_imds_non_root: false
+
+# Reglas de cortafuegos UFW
 ufw_allow_web: "{{ ('edge_servers' in group_names) or ('nginx_edge_servers' in group_names) }}"

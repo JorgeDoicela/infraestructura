@@ -1,14 +1,26 @@
 # Sitio estatico SPA gestionado por Ansible: {{ item.name }}
+{% if nginx_edge_http_redirect_known_hosts | bool %}
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{ item.server_names }};
+    return 301 https://$host$request_uri;
+}
+{% endif %}
+
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
     http2 on;
     server_name {{ item.server_names }};
 
-    ssl_certificate     /etc/nginx/certs/origin.crt;
-    ssl_certificate_key /etc/nginx/certs/origin.key;
-    ssl_protocols       TLSv1.2 TLSv1.3;
-    ssl_prefer_server_ciphers on;
+    include /etc/nginx/snippets/server-hardening.conf;
+    include /etc/nginx/snippets/security-headers.conf;
+
+{% if nginx_edge_enable_rate_limit | bool %}
+    limit_req zone=edge_web_limit burst={{ item.rate_limit_burst | default(nginx_edge_web_rate_burst) }} nodelay;
+    limit_conn edge_conn_limit {{ item.max_conns_per_ip | default(nginx_edge_max_conns_per_ip) }};
+{% endif %}
 
     root /var/www/{{ item.root_subdir }};
     index index.html;
@@ -17,22 +29,16 @@ server {
     gzip_vary on;
     gzip_types text/plain text/css application/json application/javascript text/xml application/xml text/javascript image/svg+xml;
 
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-
     # Evitar cache de index.html para que cada deploy de Angular/React cargue los nuevos hashes JS/CSS
     location = /index.html {
+        include /etc/nginx/snippets/security-headers.conf;
         add_header Cache-Control "no-cache, no-store, must-revalidate" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     }
 
-    # Assets con hash de Angular/React: cache agresiva
+    # Assets con hash de Angular/React: cache agresiva sin duplicar Cache-Control y preservando cabeceras de seguridad
     location ~* \.(?:js|css|woff2?|svg|png|jpg|jpeg|webp|ico)$ {
-        expires 30d;
-        add_header Cache-Control "public, immutable";
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=2592000, immutable" always;
         try_files $uri =404;
     }
 

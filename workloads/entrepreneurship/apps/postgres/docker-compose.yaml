@@ -1,9 +1,9 @@
-# PostgreSQL para el contexto entrepreneurship (aislado en red interna, sin puerto publico)
+# PostgreSQL para el contexto entrepreneurship (aislado en red interna sin salida a Internet ni puerto publico)
 # Despliegue con Ansible:
 #   ansible-playbook -i inventories/entrepreneurship/prod/hosts.yaml playbooks/deploy-apps.yaml \
 #     -e workload_name=postgres -e workload_src=../workloads/entrepreneurship/apps/postgres
 #
-# Antes del despliegue real, crear .env en /opt/workloads/postgres/.env (nunca versionar .env en Git)
+# Antes del despliegue real, crear .env en /opt/workloads/postgres/.env (chmod 600, nunca en Git)
 services:
   postgres:
     image: postgres:18-alpine
@@ -11,6 +11,14 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
     environment:
       POSTGRES_DB: "${POSTGRES_DB:-entrepreneurship}"
       POSTGRES_USER: "${POSTGRES_USER:-app_user}"
@@ -28,6 +36,7 @@ services:
       resources:
         limits:
           memory: 512M
+          pids: 128
 
 volumes:
   entrepreneurship_pgdata:
@@ -37,3 +46,4 @@ networks:
   entrepreneurship_internal:
     name: entrepreneurship_internal
     driver: bridge
+    internal: true

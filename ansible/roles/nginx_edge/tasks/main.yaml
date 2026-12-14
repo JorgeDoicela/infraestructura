@@ -9,6 +9,7 @@
   loop:
     - { path: "{{ nginx_edge_dir }}", owner: "root", group: "root", mode: "0755" }
     - { path: "{{ nginx_edge_dir }}/conf.d", owner: "root", group: "root", mode: "0755" }
+    - { path: "{{ nginx_edge_dir }}/snippets", owner: "root", group: "root", mode: "0755" }
     - { path: "{{ nginx_edge_dir }}/certs", owner: "root", group: "root", mode: "0700" }
     - { path: "{{ nginx_edge_www_root }}", owner: "{{ nginx_edge_deploy_user }}", group: "{{ nginx_edge_deploy_user }}", mode: "0755" }
 
@@ -32,6 +33,27 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: Desplegar certificado TLS desde Ansible Vault cuando esta definido
+  ansible.builtin.copy:
+    dest: "{{ nginx_edge_dir }}/certs/origin.crt"
+    content: "{{ nginx_edge_tls_cert_content }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: nginx_edge_tls_cert_content | length > 0
+  notify: Recargar configuracion de Nginx Edge
+
+- name: Desplegar llave privada TLS desde Ansible Vault cuando esta definida
+  ansible.builtin.copy:
+    dest: "{{ nginx_edge_dir }}/certs/origin.key"
+    content: "{{ nginx_edge_tls_key_content }}"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  when: nginx_edge_tls_key_content | length > 0
+  notify: Recargar configuracion de Nginx Edge
+
 - name: Generar certificado TLS autofirmado inicial si no existe Cloudflare Origin Cert
   ansible.builtin.command:
     cmd: >-
@@ -40,17 +62,44 @@
       -out {{ nginx_edge_dir }}/certs/origin.crt
       -subj "/CN={{ nginx_edge_tls_common_name }}"
     creates: "{{ nginx_edge_dir }}/certs/origin.crt"
+  when: nginx_edge_tls_cert_content | length == 0
   notify: Recargar configuracion de Nginx Edge
 
-- name: Asegurar permisos estrictos en llave privada TLS (0600)
+- name: Asegurar permisos estrictos en certificado y llave privada TLS
   ansible.builtin.file:
-    path: "{{ nginx_edge_dir }}/certs/origin.key"
+    path: "{{ item.path }}"
     state: file
     owner: root
     group: root
-    mode: "0600"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ nginx_edge_dir }}/certs/origin.crt", mode: "0644" }
+    - { path: "{{ nginx_edge_dir }}/certs/origin.key", mode: "0600" }
 
-- name: Renderizar configuracion base HTTP->HTTPS y servidor por defecto
+- name: Descargar CA de Cloudflare Authenticated Origin Pulls para mTLS
+  ansible.builtin.get_url:
+    url: "{{ nginx_edge_cloudflare_ca_url }}"
+    dest: "{{ nginx_edge_dir }}/certs/cloudflare-origin-pull-ca.pem"
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+  when: nginx_edge_cloudflare_mtls | bool
+  notify: Recargar configuracion de Nginx Edge
+
+- name: Renderizar snippets compartidos de seguridad y timeouts de Nginx Edge
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ nginx_edge_dir }}/snippets/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: "security-headers.conf.j2", dest: "security-headers.conf" }
+    - { src: "server-hardening.conf.j2", dest: "server-hardening.conf" }
+  notify: Recargar configuracion de Nginx Edge
+
+- name: Renderizar configuracion base HTTP/TLS, rate limiting y servidor por defecto
   ansible.builtin.template:
     src: 00-default.conf.j2
     dest: "{{ nginx_edge_dir }}/conf.d/00-default.conf"

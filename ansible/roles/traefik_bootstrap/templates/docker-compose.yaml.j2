@@ -5,6 +5,12 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
     environment:
       CONTAINERS: 1
       NETWORKS: 1
@@ -16,6 +22,11 @@ services:
       SECRETS: 0
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    deploy:
+      resources:
+        limits:
+          memory: {{ traefik_socket_proxy_memory_limit }}
+          pids: 64
     networks:
       - socket_proxy_net
 
@@ -25,8 +36,15 @@ services:
     restart: unless-stopped
     depends_on:
       - socket-proxy
+    read_only: true
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    tmpfs:
+      - /tmp:mode=1777
     ports:
       - "80:80"
       - "443:443"
@@ -36,6 +54,16 @@ services:
       - /etc/localtime:/etc/localtime:ro
       - ./data/traefik.yml:/etc/traefik/traefik.yml:ro
       - ./data/acme.json:/acme.json
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: {{ traefik_memory_limit }}
+          pids: 128
     networks:
       - {{ traefik_network_name }}
       - socket_proxy_net

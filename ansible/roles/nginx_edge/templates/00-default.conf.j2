@@ -1,22 +1,44 @@
-# Redireccion global HTTP -> HTTPS y bloqueo de hosts no configurados
+# Configuracion global HTTP/TLS, rate limiting y cierre (444) de hosts no configurados
 server_tokens off;
+ssl_session_tickets off;
+ssl_session_cache shared:SSL:10m;
+ssl_session_timeout 10m;
 
+{% if nginx_edge_enable_rate_limit | bool %}
+{% if nginx_edge_cloudflare_mtls | bool %}
+# Con mTLS activo, CF-Connecting-IP solo puede provenir de Cloudflare autenticado
+map $http_cf_connecting_ip $edge_client_ip {
+    default $http_cf_connecting_ip;
+    ""      $binary_remote_addr;
+}
+{% else %}
+map $binary_remote_addr $edge_client_ip {
+    default $binary_remote_addr;
+}
+{% endif %}
+limit_req_zone $edge_client_ip zone=edge_web_limit:10m rate={{ nginx_edge_web_rate_limit }};
+limit_req_zone $edge_client_ip zone=edge_api_limit:10m rate={{ nginx_edge_api_rate_limit }};
+limit_conn_zone $edge_client_ip zone=edge_conn_limit:10m;
+limit_req_status 429;
+limit_conn_status 429;
+{% endif %}
+
+# Cierre inmediato para peticiones por IP directa o Host desconocido en puerto 80
 server {
     listen 80 default_server;
     listen [::]:80 default_server;
     server_name _;
-    return 301 https://$host$request_uri;
+    return 444;
 }
 
+# Cierre inmediato para peticiones por IP directa o Host desconocido en puerto 443
 server {
     listen 443 ssl default_server;
     listen [::]:443 ssl default_server;
     http2 on;
     server_name _;
 
-    ssl_certificate     /etc/nginx/certs/origin.crt;
-    ssl_certificate_key /etc/nginx/certs/origin.key;
-    ssl_protocols       TLSv1.2 TLSv1.3;
+    include /etc/nginx/snippets/server-hardening.conf;
 
     return 444;
 }

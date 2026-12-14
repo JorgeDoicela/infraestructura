@@ -34,6 +34,8 @@ module "server" {
   ssh_port               = var.ssh_port
   ssh_allowed_cidrs      = var.ssh_allowed_cidrs
   ssh_allowed_ipv6_cidrs = var.ssh_allowed_ipv6_cidrs
+  web_allowed_cidrs      = var.web_allowed_cidrs
+  web_allowed_ipv6_cidrs = var.web_allowed_ipv6_cidrs
   environment            = "prod"
 
   tags = {
