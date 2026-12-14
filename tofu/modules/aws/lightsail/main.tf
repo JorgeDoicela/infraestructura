@@ -10,7 +10,9 @@ terraform {
 }
 
 locals {
-  attach_static_ipv4 = var.ip_address_type != "ipv6"
+  has_ipv4           = var.ip_address_type != "ipv6"
+  has_ipv6           = var.ip_address_type != "ipv4"
+  attach_static_ipv4 = local.has_ipv4
 
   bootstrap_script = <<-EOT
     #!/usr/bin/env bash
@@ -21,10 +23,14 @@ locals {
     if ! id -u "$${DEPLOY_USER}" >/dev/null 2>&1; then
       useradd --create-home --shell /bin/bash --groups sudo "$${DEPLOY_USER}"
       passwd -l "$${DEPLOY_USER}"
+    else
+      usermod -aG sudo "$${DEPLOY_USER}"
     fi
 
     install -d -m 0700 -o "$${DEPLOY_USER}" -g "$${DEPLOY_USER}" "/home/$${DEPLOY_USER}/.ssh"
-    printf '%s\n' '${var.ssh_public_key}' > "/home/$${DEPLOY_USER}/.ssh/authorized_keys"
+    cat <<'SSH_KEY_EOF' > "/home/$${DEPLOY_USER}/.ssh/authorized_keys"
+    ${var.ssh_public_key}
+    SSH_KEY_EOF
     chown "$${DEPLOY_USER}:$${DEPLOY_USER}" "/home/$${DEPLOY_USER}/.ssh/authorized_keys"
     chmod 0600 "/home/$${DEPLOY_USER}/.ssh/authorized_keys"
 
@@ -82,23 +88,23 @@ resource "aws_lightsail_instance_public_ports" "this" {
     protocol   = "tcp"
     from_port  = var.ssh_port
     to_port    = var.ssh_port
-    cidrs      = var.ssh_allowed_cidrs
-    ipv6_cidrs = var.ssh_allowed_ipv6_cidrs
+    cidrs      = local.has_ipv4 ? var.ssh_allowed_cidrs : []
+    ipv6_cidrs = local.has_ipv6 ? var.ssh_allowed_ipv6_cidrs : []
   }
 
   port_info {
     protocol   = "tcp"
     from_port  = 80
     to_port    = 80
-    cidrs      = ["0.0.0.0/0"]
-    ipv6_cidrs = ["::/0"]
+    cidrs      = local.has_ipv4 ? ["0.0.0.0/0"] : []
+    ipv6_cidrs = local.has_ipv6 ? ["::/0"] : []
   }
 
   port_info {
     protocol   = "tcp"
     from_port  = 443
     to_port    = 443
-    cidrs      = ["0.0.0.0/0"]
-    ipv6_cidrs = ["::/0"]
+    cidrs      = local.has_ipv4 ? ["0.0.0.0/0"] : []
+    ipv6_cidrs = local.has_ipv6 ? ["::/0"] : []
   }
 }
