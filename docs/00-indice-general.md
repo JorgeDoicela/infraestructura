@@ -1,6 +1,6 @@
 # Catálogo Maestro de Documentación Técnica — Infraestructura como Código (IaC)
 
-Este documento centraliza y cataloga la biblioteca documental técnica del repositorio `infraestructura`. La documentación está estructurada bajo la metodología **Docs-as-Code** y organizada mediante **taxonomía jerárquica numérica** para garantizar un recorrido secuencial y modular de toda la plataforma.
+Este documento centraliza y cataloga la biblioteca documental técnica del repositorio `infraestructura`. La documentación está estructurada bajo la metodología **Docs-as-Code** y organizada en **carpetas modulares con taxonomía jerárquica numérica**.
 
 [Volver al README Principal](../README.md)
 
@@ -8,26 +8,32 @@ Este documento centraliza y cataloga la biblioteca documental técnica del repos
 
 ## 1. Mapa General de Módulos Técnicos
 
-| Índice | Módulo / Archivo | Dominio Técnico | Alcance y Propósito |
+| Carpeta | Documento | Dominio Técnico | Alcance y Propósito |
 |---|---|---|---|
-| **01** | [01 — Arquitectura General y Multi-Contexto](01-arquitectura-general.md) | Arquitectura y Diseño | Visión global, topología multi-contexto (Personal, Emprendimiento, On-Premise y Trabajo), ambientes (`prod`, `staging`, `local`), principio del Host Inmaculado y separación estricta de responsabilidades. |
-| **02** | [02 — Aprovisionamiento Multi-Cloud con OpenTofu](02-aprovisionamiento-tofu.md) | IaaS / AWS, GCP y OCI | Módulos por proveedor (`aws` EC2/Lightsail, `gcp`, `oci`) bajo contrato unificado de salidas, ambientes declarativos, firewalls de nube y estado remoto cifrado (S3, GCS, OCI Object Storage). |
-| **03** | [03 — Gestión de Configuración y Hardening con Ansible](03-gestion-configuracion-ansible.md) | Config Management / SO | Automatización agentless vía SSH para nube y servidor físico propio (`onprem`), perfiles por grupo (`edge_servers`, `nginx_edge_servers`), `tags`, roles modulares y soporte multi-bóveda con Vault IDs. |
-| **04** | [04 — Entorno de Desarrollo Local para Equipos](04-entorno-local-desarrolladores.md) | Developer Experience | Pila local estandarizada en Docker (`docker-compose.local.yml`), perfiles selectivos (`core`, `messaging`, `storage`, `mail`, `full`), Makefile, puertos `127.0.0.1` y cadenas de conexión. |
-| **05** | [05 — Cargas de Trabajo y Enrutamiento Perimetral Edge](05-cargas-de-trabajo-y-edge.md) | Workloads / Reverse Proxy | Despliegue de aplicaciones vía Docker Compose, proxy perimetral Traefik v3 y alternativa Nginx Edge para sitios estáticos SPA + backends Docker sobre la red `web_gateway`. |
-| **06** | [06 — Seguridad, Políticas de Secretos y Cumplimiento](06-seguridad-y-politica-de-secretos.md) | Seguridad / SecOps | Políticas contra fugas de credenciales, cifrado AES-256 de secretos con Ansible Vault, endurecimiento de SSH, cortafuegos UFW, auditoría de `.gitignore` y flujos de CI/CD. |
+| **01 — Arquitectura** | [01 — Visión General, Capas y Host Inmaculado](01-arquitectura/01-vision-general-y-capas.md) | Arquitectura | Principio del Host Inmaculado, separación de las 4 capas y fronteras entre OpenTofu, Ansible, firewalls y Docker. |
+| **01 — Arquitectura** | [02 — Topología Multi-Contexto y Ambientes](01-arquitectura/02-topologia-multi-contexto.md) | Multi-Contexto | Separación entre `personal`, `onprem`, `entrepreneurship` y `work`, y matriz comparativa de ambientes. |
+| **02 — OpenTofu** | [01 — Módulos Multi-Cloud (AWS, GCP y OCI)](02-aprovisionamiento-tofu/01-modulos-multi-cloud.md) | IaaS / Multi-Cloud | Módulos de red y cómputo (`aws` EC2/Lightsail, `gcp`, `oci`), cierre de IMDS legacy y contrato unificado de salidas. |
+| **02 — OpenTofu** | [02 — Ambientes y Estado Remoto (`tfstate`)](02-aprovisionamiento-tofu/02-ambientes-y-estado-remoto.md) | IaaS / Estado | Ambientes declarativos, backends cifrados (S3, GCS, OCI) y procedimiento de despliegue con OpenTofu. |
+| **03 — Ansible** | [01 — Catálogo de Roles y Hardening de SO](03-configuracion-ansible/01-roles-y-hardening-so.md) | Config Management | Roles `swap`, `base_hardening` (SSH, UFW, Fail2Ban+nftables, `sysctl`, `needrestart`, guardia IMDS), `docker`, `traefik_bootstrap` y `nginx_edge`. |
+| **03 — Ansible** | [02 — Inventarios, Vault y Operación](03-configuracion-ansible/02-inventarios-vault-y-operacion.md) | Operación Ansible | Optimización `ansible.cfg`, Vault Multi-ID, grupos de inventario, `tags` y comandos operativos. |
+| **04 — Workloads y Edge** | [01 — Entorno de Desarrollo Local](04-cargas-de-trabajo-y-edge/01-entorno-local-desarrolladores.md) | Developer Experience | Pila local en Docker (`docker-compose.local.yml`), perfiles, `Makefile`, puertos `127.0.0.1` y cadenas de conexión. |
+| **04 — Workloads y Edge** | [02 — Workloads en Servidores y Proxies Edge](04-cargas-de-trabajo-y-edge/02-workloads-y-proxies-edge.md) | Workloads / Edge | Docker Compose endurecido en servidores, Traefik v3 (`edge_servers`), Nginx Edge (`nginx_edge_servers`) y `deploy-apps.yaml`. |
+| **05 — Seguridad** | [01 — Política de Secretos y Ansible Vault](05-seguridad-y-politicas/01-politica-de-secretos-y-vault.md) | SecOps / Secretos | Cero secretos en Git, Vault Multi-ID, protección de `.tfstate` y auditoría de `.gitignore`. |
+| **05 — Seguridad** | [02 — Hardening Perimetral y Validación CI](05-seguridad-y-politicas/02-hardening-perimetral-y-ci.md) | SecOps / CI | Defensa en profundidad (Cloud FW, IMDS, SSH, UFW, Fail2Ban, `sysctl`, contenedores) y controles del pipeline CI. |
+| **06 — Operación y Roadmap** | [01 — Runbook de Puesta en Producción](06-operacion-y-hoja-de-ruta/01-runbook-puesta-en-produccion.md) | Operaciones | Pasos secuenciales de arranque desde cero (OpenTofu, Ansible, TLS/Cloudflare mTLS, workloads) y verificación post-despliegue. |
+| **06 — Operación y Roadmap** | [02 — Pasos Futuros y Hoja de Ruta (Fase 2)](06-operacion-y-hoja-de-ruta/02-pasos-futuros-fase-2.md) | Roadmap | Mejoras planificadas para Fase 2: backups cifrados de PostgreSQL, monitoreo/alertas, CI/CD de apps y endurecimiento adicional. |
 
 ---
 
 ## 2. Rutas de Lectura Sugeridas según el Rol
 
-### A. Desarrolladores de Aplicaciones y Nuevas Incorporaciones (Onboarding)
-1. Comenzar por el [README Principal](../README.md) para comprender el propósito general del repositorio.
-2. Leer el documento [04 — Entorno de Desarrollo Local para Equipos](04-entorno-local-desarrolladores.md) para levantar PostgreSQL 18, Valkey 9.0, RabbitMQ 4, RustFS y Mailpit en su máquina local con `make dev-up`.
-3. Consultar [05 — Cargas de Trabajo y Enrutamiento Perimetral Edge](05-cargas-de-trabajo-y-edge.md) si requiere configurar etiquetas de Traefik para exponer una nueva API en staging o producción.
+### A. Desarrolladores de Aplicaciones (Onboarding)
+1. Leer el [README Principal](../README.md) para el contexto general del repositorio.
+2. Seguir [01 — Entorno de Desarrollo Local](04-cargas-de-trabajo-y-edge/01-entorno-local-desarrolladores.md) para levantar PostgreSQL 18, Valkey 9.0, RabbitMQ 4, RustFS y Mailpit con `make dev-up`.
+3. Consultar [02 — Workloads en Servidores y Proxies Edge](04-cargas-de-trabajo-y-edge/02-workloads-y-proxies-edge.md) para exponer servicios detrás de Traefik o Nginx Edge.
 
-### B. Ingenieros DevOps, SysAdmins y Responsables de Infraestructura
-1. Leer [01 — Arquitectura General y Multi-Contexto](01-arquitectura-general.md) para entender la división de ambientes y responsabilidades.
-2. Consultar [02 — Aprovisionamiento Multi-Cloud con OpenTofu](02-aprovisionamiento-tofu.md) para la creación de máquinas virtuales y subredes privadas.
-3. Consultar [03 — Gestión de Configuración y Hardening con Ansible](03-gestion-configuracion-ansible.md) para ejecutar tareas de aprovisionamiento de sistema operativo y gestión de roles.
-4. Auditar [06 — Seguridad, Políticas de Secretos y Cumplimiento](06-seguridad-y-politica-de-secretos.md) antes de gestionar credenciales o desplegar cambios a producción.
+### B. Ingenieros DevOps, SysAdmins y Operadores
+1. Revisar [01 — Arquitectura](01-arquitectura/01-vision-general-y-capas.md) y [02 — Topología Multi-Contexto](01-arquitectura/02-topologia-multi-contexto.md).
+2. Consultar [02 — OpenTofu](02-aprovisionamiento-tofu/01-modulos-multi-cloud.md) y [03 — Ansible](03-configuracion-ansible/01-roles-y-hardening-so.md).
+3. Seguir [01 — Runbook de Puesta en Producción](06-operacion-y-hoja-de-ruta/01-runbook-puesta-en-produccion.md) para desplegar un servidor nuevo.
+4. Revisar [02 — Pasos Futuros (Fase 2)](06-operacion-y-hoja-de-ruta/02-pasos-futuros-fase-2.md) para planificar backups, monitoreo y CI/CD de aplicaciones.

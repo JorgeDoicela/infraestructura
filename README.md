@@ -93,14 +93,14 @@ infraestructura/
 ├── README.md                           # Documentacion principal y guia rapida (este archivo)
 ├── LICENSE                             # Licencia propietaria (Todos los derechos reservados)
 ├── .gitignore                          # Exclusiones criticas de seguridad (.tfstate, secretos, llaves)
-├── docs/                               # Biblioteca documental tecnica Docs-as-Code
-│   ├── 00-indice-general.md           # Catalogo maestro de la documentacion
-│   ├── 01-arquitectura-general.md     # Vision global, multi-contexto y Host Inmaculado
-│   ├── 02-aprovisionamiento-tofu.md   # Modulos de red/computo y ambientes OpenTofu
-│   ├── 03-gestion-configuracion-ansible.md # Hardening, roles modulares y Vault IDs
-│   ├── 04-entorno-local-desarrolladores.md # Guia de onboarding y pila local en Docker
-│   ├── 05-cargas-de-trabajo-y-edge.md # Traefik v3, red web_gateway y Docker Compose
-│   └── 06-seguridad-y-politica-de-secretos.md # Cifrado AES-256 y defensa perimetral
+├── docs/                               # Biblioteca documental tecnica Docs-as-Code (carpetas modulares)
+│   ├── 00-indice-general.md            # Catalogo maestro de la documentacion
+│   ├── 01-arquitectura/                # Vision general, Host Inmaculado y topologia multi-contexto
+│   ├── 02-aprovisionamiento-tofu/      # Modulos multi-cloud (AWS/GCP/OCI), ambientes y estado remoto
+│   ├── 03-configuracion-ansible/       # Roles de hardening, inventarios, Vault IDs y operacion
+│   ├── 04-cargas-de-trabajo-y-edge/    # Pila local de desarrollo, workloads Docker, Traefik y Nginx Edge
+│   ├── 05-seguridad-y-politicas/       # Politica de secretos, defensa en profundidad y validacion CI
+│   └── 06-operacion-y-hoja-de-ruta/    # Runbook de puesta en produccion y pasos futuros (Fase 2)
 │
 ├── tofu/                               # Aprovisionamiento IaaS Multi-Cloud (OpenTofu)
 │   ├── modules/                        # Modulos por proveedor con contrato unificado
@@ -148,12 +148,12 @@ Para profundizar en el diseño arquitectónico, contratos de red, parámetros de
 **[Documentación Técnica Completa](docs/00-indice-general.md)**
 
 Módulos cubiertos en `docs/`:
-1. `01-arquitectura-general.md`: Topología multi-contexto y separación de responsabilidades.
-2. `02-aprovisionamiento-tofu.md`: Especificación de módulos HCL y gestión de estado remoto.
-3. `03-gestion-configuracion-ansible.md`: Automatización de sistema operativo y multi-vault.
-4. `04-entorno-local-desarrolladores.md`: Guía de onboarding para desarrolladores y puertos locales.
-5. `05-cargas-de-trabajo-y-edge.md`: Enrutamiento perimetral L7 y certificados automáticos.
-6. `06-seguridad-y-politica-de-secretos.md`: Cero secretos en Git y auditoría de seguridad.
+1. `01-arquitectura/`: Visión general, Host Inmaculado, capas y topología multi-contexto.
+2. `02-aprovisionamiento-tofu/`: Módulos HCL multi-cloud (AWS, GCP, OCI), ambientes y estado remoto.
+3. `03-configuracion-ansible/`: Catálogo de roles de hardening, inventarios, Vault Multi-ID y operación.
+4. `04-cargas-de-trabajo-y-edge/`: Entorno local de desarrollo, workloads Docker, Traefik v3 y Nginx Edge.
+5. `05-seguridad-y-politicas/`: Política de secretos, defensa en profundidad y controles de CI/CD.
+6. `06-operacion-y-hoja-de-ruta/`: Runbook de puesta en producción y pasos futuros planificados (Fase 2).
 
 ---
 
